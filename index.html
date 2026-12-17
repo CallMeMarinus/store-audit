@@ -51,6 +51,10 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
 .counter { display: flex; justify-content: center; gap: 6px; align-items: center; }
 .counter button { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 26px; font-weight: 700; }
 .counter .add { background: var(--main); color: var(--main-text); border-color: var(--main); }
+.damaged { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.damaged span { min-width: 74px; font-size: 13px; color: var(--short); }
+.damaged button { width: 36px; height: 36px; margin: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 20px; font-weight: 700; }
+.damaged input { width: 64px; margin: 0; padding: 6px 2px; font-size: 16px; }
 .counter input { width: 84px; text-align: center; font-size: 22px; font-weight: 700; padding: 10px 2px; }
 .progress { height: 6px; background: var(--border); border-radius: 3px; margin-top: 8px; overflow: hidden; }
 #bar { height: 100%; width: 0; background: var(--main); }
@@ -127,6 +131,7 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
       <button class="filter" data-filter="owned">Store stock</button>
       <button class="filter" data-filter="consignment">Consignment</button>
       <button class="filter" data-filter="dups">Duplicates</button>
+      <button class="filter" data-filter="damaged">Damaged</button>
     </div>
     <div id="itemList"></div>
   </section>
@@ -175,6 +180,15 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
       <div class="stat"><strong id="sCounted">0</strong><span class="muted">Counted</span></div>
       <div class="stat"><strong id="sMatch">0</strong><span class="muted">Match</span></div>
       <div class="stat"><strong id="sDiff">0</strong><span class="muted">Differ</span></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><strong id="uTotal">0</strong><span class="muted">Total units</span></div>
+      <div class="stat"><strong id="uGood">0</strong><span class="muted">Good</span></div>
+      <div class="stat"><strong id="uBad" style="color:var(--short)">0</strong><span class="muted">Damaged</span></div>
+    </div>
+    <div class="filters">
+      <button class="filter" id="basisTotal">Variance uses total stock</button>
+      <button class="filter" id="basisGood">Variance uses good stock only</button>
     </div>
     <div id="reportList"></div>
     <div id="signedBox"></div>
@@ -288,9 +302,13 @@ function codeHasPart(item, q) {
 }
 function nowIso() { return new Date().toISOString(); }
 function nice(iso) { return new Date(iso).toLocaleString(); }
+// good + damaged, the total physically on hand
+function totalOf(item) { return Math.round(((item.counted || 0) + (item.damaged || 0)) * 100) / 100; }
+// the figure compared with the expected quantity. Total by default, or good stock only (a setting on the Report tab)
+function haveOf(item) { return audit && audit.basis === "good" ? (item.counted || 0) : totalOf(item); }
 function diffOf(item) {
   if (item.counted == null || item.expected == null) return null;
-  return Math.round((item.counted - item.expected) * 100) / 100;
+  return Math.round((haveOf(item) - item.expected) * 100) / 100;
 }
 function isLocked() { return audit && audit.signedOff; }
 function toast(text) {
@@ -447,10 +465,14 @@ function drawCount() {
     if (filter === "owned" && item.type === "consignment") return;
     if (filter === "consignment" && item.type !== "consignment") return;
     if (filter === "dups" && !dups[item.id]) return;
+    if (filter === "damaged" && !(item.damaged > 0)) return;
 
     var cls = "item", note = "";
-    var last = item.log && item.log.length ? item.log[item.log.length - 1] : null;
+    var last = null;
+    (item.log || []).forEach(function (l) { if (l.field !== "damaged") last = l; });
     var lots = last && last.note ? '<div class="meta">Counted as ' + esc(last.note) + ' = ' + fmt(item.counted) + '</div>' : "";
+    var split = (item.counted != null || item.damaged > 0)
+      ? '<div class="meta"><strong>Total ' + fmt(totalOf(item)) + '</strong> (good ' + fmt(item.counted || 0) + ', damaged ' + fmt(item.damaged || 0) + ')</div>' : "";
     var tag = item.type === "consignment" ? "Consignment: " + (item.supplier || "no supplier set") : "";
     if (item.counted != null) {
       if (!d) { cls += " match"; note = '<div class="meta" style="color:var(--ok)">Matches</div>'; }
@@ -464,13 +486,18 @@ function drawCount() {
       '<div class="name">' + esc(item.name) + '</div>' +
       '<div class="meta">' + esc(codesOf(item)) + '</div>' +
       (tag ? '<div class="meta" style="color:var(--over)">' + esc(tag) + '</div>' : '') +
-      (dups[item.id] ? '<div class="meta" style="color:var(--over)">' + DUP_TEXT + '</div>' : '') + lots + note +
+      (dups[item.id] ? '<div class="meta" style="color:var(--over)">' + DUP_TEXT + '</div>' : '') + split + lots + note +
       (item.log && item.log.length ? '<div class="meta"><button class="linkbtn" data-hist="' + item.id + '">History (' + item.log.length + ')</button></div>' : '') +
       '</div><div class="counter">' +
       '<button data-act="minus" aria-label="Subtract one"' + (isLocked() ? " disabled" : "") + '>−</button>' +
       '<input type="text" placeholder="–" aria-label="Count. A sum such as 20+120+24 also works" value="' +
         (item.counted == null ? "" : item.counted) + '"' + (isLocked() ? " disabled" : "") + '>' +
       '<button class="add" data-act="plus" aria-label="Add one"' + (isLocked() ? " disabled" : "") + '>+</button>' +
+      '</div>' +
+      '<div class="damaged"><span>Damaged</span>' +
+      '<button data-act="dminus" aria-label="Subtract one damaged"' + (isLocked() ? " disabled" : "") + '>−</button>' +
+      '<input type="text" data-dmg="1" placeholder="0" aria-label="Damaged units" value="' + (item.damaged == null ? "" : item.damaged) + '"' + (isLocked() ? " disabled" : "") + '>' +
+      '<button data-act="dplus" aria-label="Add one damaged"' + (isLocked() ? " disabled" : "") + '>+</button>' +
       '</div></div>';
   });
   $("itemList").innerHTML = html || '<div class="empty">' +
@@ -489,6 +516,15 @@ function setCount(item, value, note) {
   drawCount();
 }
 
+function setDamaged(item, value, note) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  if (value === item.damaged || (value == null && item.damaged == null)) return;
+  item.log = item.log || [];
+  item.log.push({ at: nowIso(), from: item.damaged == null ? null : item.damaged, to: value, note: note || "", field: "damaged" });
+  item.damaged = value;
+  save();
+  drawCount();
+}
 $("itemList").addEventListener("click", function (e) {
   var h = e.target.closest("[data-hist]");
   if (h) {
@@ -499,15 +535,23 @@ $("itemList").addEventListener("click", function (e) {
   var btn = e.target.closest("[data-act]");
   if (!btn) return;
   var item = findItem(btn.closest("[data-id]").getAttribute("data-id"));
+  var act = btn.getAttribute("data-act");
+  if (act === "dplus" || act === "dminus") {
+    var hurt = item.damaged || 0;
+    setDamaged(item, Math.round((act === "dplus" ? hurt + 1 : Math.max(0, hurt - 1)) * 100) / 100);
+    return;
+  }
   var current = item.counted || 0;
-  setCount(item, Math.round((btn.getAttribute("data-act") === "plus" ? current + 1 : Math.max(0, current - 1)) * 100) / 100);
+  setCount(item, Math.round((act === "plus" ? current + 1 : Math.max(0, current - 1)) * 100) / 100);
 });
 $("itemList").addEventListener("change", function (e) {
   if (e.target.tagName !== "INPUT") return;
   var item = findItem(e.target.closest("[data-id]").getAttribute("data-id"));
-  var result = readCount(e.target.value, item.counted);
+  var damagedBox = e.target.hasAttribute("data-dmg");
+  var result = readCount(e.target.value, damagedBox ? item.damaged : item.counted);
   if (!result) { toast("Type a number, or a sum like 20+120+24"); drawCount(); return; }
-  setCount(item, result.value, result.note);
+  if (damagedBox) setDamaged(item, result.value, result.note);
+  else setCount(item, result.value, result.note);
 });
 
 $("search").addEventListener("input", drawCount);
@@ -822,6 +866,7 @@ function historyEntries() {
       var what = l.to == null ? "Count cleared (was " + fmt(l.from) + ")"
         : l.from == null ? "Counted " + fmt(l.to)
         : "Changed from " + fmt(l.from) + " to " + fmt(l.to) + " (" + (change > 0 ? "+" : "") + fmt(change) + ")";
+      if (l.field === "damaged") what = "Damaged: " + what.replace(/^Counted/, "recorded");
       out.push({ at: l.at, item: i.name, code: i.code || i.barcode || "", text: what, note: l.note ? "Entered as " + l.note : "" });
     });
   });
@@ -860,6 +905,15 @@ $("histCsvBtn").addEventListener("click", function () {
 });
 
 // ---------- Report tab ----------
+function setBasis(basis) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  audit.basis = basis;
+  save();
+  drawAll();
+}
+$("basisTotal").addEventListener("click", function () { setBasis("total"); });
+$("basisGood").addEventListener("click", function () { setBasis("good"); });
+
 // variance cards plus notes for one group of items
 function sectionHtml(list) {
   var counted = list.filter(function (i) { return i.counted != null; });
@@ -872,7 +926,8 @@ function sectionHtml(list) {
     var d = diffOf(i);
     html += '<div class="item ' + (d > 0 ? "more" : "less") + '"><div class="info">' +
       '<div class="name">' + esc(i.name) + '</div><div class="meta">' + esc(codesOf(i)) +
-      '. Expected ' + fmt(i.expected) + ', counted ' + fmt(i.counted) + ', changed ' + (i.log || []).length + ' times</div></div>' +
+      '. Expected ' + fmt(i.expected) + ', ' + (audit.basis === "good" ? "good " : "total ") + fmt(haveOf(i)) +
+      (i.damaged > 0 ? ' (good ' + fmt(i.counted) + ', damaged ' + fmt(i.damaged) + ')' : '') + ', changed ' + (i.log || []).length + ' times</div></div>' +
       '<strong style="font-size:22px">' + (d > 0 ? "+" : "") + fmt(d) + '</strong></div>';
   });
   var noExpected = counted.filter(function (i) { return i.expected == null; }).length;
@@ -888,10 +943,28 @@ function drawReport() {
   $("sCounted").textContent = counted.length;
   $("sMatch").textContent = counted.length - differ.length;
   $("sDiff").textContent = differ.length;
+  var goodUnits = 0, badUnits = 0;
+  audit.items.forEach(function (i) { goodUnits += i.counted || 0; badUnits += i.damaged || 0; });
+  $("uGood").textContent = fmt(goodUnits);
+  $("uBad").textContent = fmt(badUnits);
+  $("uTotal").textContent = fmt(goodUnits + badUnits);
+  $("basisTotal").classList.toggle("active", audit.basis !== "good");
+  $("basisGood").classList.toggle("active", audit.basis === "good");
 
   var owned = audit.items.filter(function (i) { return i.type !== "consignment"; });
   var dupCount = Object.keys(duplicateIds()).length;
   var html = dupCount ? '<p class="meta" style="color:var(--over)">' + dupCount + ' items may be duplicates. Check them on the Count tab with the Duplicates filter.</p>' : "";
+  var hurtItems = audit.items.filter(function (i) { return i.damaged > 0; });
+  if (hurtItems.length) {
+    var hurtUnits = hurtItems.reduce(function (sum, i) { return sum + i.damaged; }, 0);
+    html += "<h2>Damaged stock</h2>" +
+      '<p class="meta">' + hurtItems.length + " item" + (hurtItems.length > 1 ? "s" : "") + ", " + fmt(hurtUnits) + " units. Variances below compare the good count to the expected figure.</p>";
+    hurtItems.forEach(function (i) {
+      html += '<div class="item more"><div class="info"><div class="name">' + esc(i.name) + '</div>' +
+        '<div class="meta">' + esc(codesOf(i)) + (i.type === "consignment" ? ". Consignment: " + esc(i.supplier || "no supplier") : "") + '</div></div>' +
+        '<strong style="font-size:22px">' + fmt(i.damaged) + '</strong></div>';
+    });
+  }
   html += "<h2>Store stock</h2>" + sectionHtml(owned);
 
   // consignment stock is grouped by supplier, because it belongs to them
@@ -904,8 +977,9 @@ function drawReport() {
   Object.keys(suppliers).sort().forEach(function (name) {
     var list = suppliers[name];
     var units = list.reduce(function (sum, i) { return sum + (i.counted || 0); }, 0);
+    var hurt = list.reduce(function (sum, i) { return sum + (i.damaged || 0); }, 0);
     html += '<h2 style="margin-top:20px">Consignment: ' + esc(name) + '</h2>' +
-      '<p class="meta">' + list.length + ' items, ' + fmt(units) + ' units counted</p>' + sectionHtml(list) +
+      '<p class="meta">' + list.length + ' items, ' + fmt(units + hurt) + ' units: ' + fmt(units) + ' good, ' + fmt(hurt) + ' damaged</p>' + sectionHtml(list) +
       '<button class="button plain" data-supplier="' + esc(name) + '">Download ' + esc(name) + ' (CSV)</button>';
   });
   $("reportList").innerHTML = html;
@@ -924,11 +998,11 @@ $("signBtn").addEventListener("click", function () {
 });
 
 function exportCsv(items, label) {
-  var rows = [["Name", "Barcode", "Product code", "Type", "Supplier", "Expected", "Counted", "Difference", "Times changed", "Last counted"]];
+  var rows = [["Name", "Barcode", "Product code", "Type", "Supplier", "Expected", "Good", "Damaged", "Total", "Difference", "Times changed", "Last counted"]];
   items.forEach(function (i) {
     var last = i.log && i.log.length ? nice(i.log[i.log.length - 1].at) : "";
     rows.push([i.name, i.barcode, i.code, i.type === "consignment" ? "Consignment" : "Store stock",
-               i.supplier, i.expected, i.counted, diffOf(i), (i.log || []).length, last]);
+               i.supplier, i.expected, i.counted, i.damaged, i.counted == null && i.damaged == null ? "" : totalOf(i), diffOf(i), (i.log || []).length, last]);
   });
   var csv = rows.map(function (r) {
     return r.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(",");
