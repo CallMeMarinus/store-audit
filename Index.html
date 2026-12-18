@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Store Audit</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+/* ===== 1. COLOURS (change these to restyle the whole app) ===== */
+:root {
+  --bg: #262624; --card: #30302E; --text: #ECECE9; --muted: #A3A39C;
+  --border: #4A4A46; --main: #3CC4C0; --main-text: #0B1A1E;
+  --over: #E3A83B; --short: #F0705F; --ok: #5CC08A;
+  color-scheme: dark;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* ===== 2. BASICS ===== */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.page { max-width: 560px; margin: 0 auto; padding: 0 14px 100px; text-align: center; }
+.hidden { display: none !important; }
+.scanner { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: #000; }
+.scanner .view { position: relative; flex: 1; min-height: 0; }
+.scanner video { width: 100%; height: 100%; object-fit: cover; }
+.scanner .frame { position: absolute; left: 10%; right: 10%; top: 30%; bottom: 30%; border: 3px solid var(--main); border-radius: 14px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); }
+.scanner .bar { padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); background: var(--card); text-align: center; }
+#scanMsg { min-height: 24px; font-weight: 600; }
+.zonesel { width: auto; margin-top: 6px; padding: 6px; font-size: 13px; }
+.reasonsel, .reasonnote { margin-top: 6px; padding: 8px; font-size: 14px; }
+.modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, 0.65); }
+.modal-box { max-height: 80vh; overflow-y: auto; width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; white-space: pre-line; text-align: center; }
+h1 { margin: 16px 0 4px; font-size: 26px; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+.muted { color: var(--muted); font-size: 14px; }
+input, textarea, select { text-align: center; width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.box { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 12px 0; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wide { grid-column: 1 / 3; }
+.button { display: block; width: 100%; margin-top: 8px; padding: 13px; border: 0; border-radius: 10px; background: var(--main); color: var(--main-text); font: 600 16px system-ui, sans-serif; }
+.button.plain { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.button.danger { background: transparent; color: var(--short); border: 1px solid var(--short); }
+.back { display: block; margin: 0 auto; width: auto; background: none; border: 0; color: var(--main); font-size: 16px; padding: 12px 0 0; }
+
+/* ===== 3. LISTS AND ROWS ===== */
+.item { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.item.match { border-left: 5px solid var(--ok); }
+.item.more { border-left: 5px solid var(--over); }
+.item.less { border-left: 5px solid var(--short); }
+.info { flex: 1; min-width: 0; text-align: center; }
+#itemList .item { flex-direction: column; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.meta { font-size: 13px; color: var(--muted); }
+.counter { display: flex; justify-content: center; gap: 6px; align-items: center; }
+.counter button { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 26px; font-weight: 700; }
+.counter .add { background: var(--main); color: var(--main-text); border-color: var(--main); }
+.damaged { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.damaged span { min-width: 74px; font-size: 13px; color: var(--short); }
+.damaged button { width: 36px; height: 36px; margin: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 20px; font-weight: 700; }
+.damaged input { width: 64px; margin: 0; padding: 6px 2px; font-size: 16px; }
+.counter input { width: 84px; text-align: center; font-size: 22px; font-weight: 700; padding: 10px 2px; }
+.progress { height: 6px; background: var(--border); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+#bar { height: 100%; width: 0; background: var(--main); }
+.filters { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.filter { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 20px; padding: 8px 14px; font-size: 14px; }
+.filter.active { background: var(--text); color: var(--bg); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
+.stat strong { display: block; font-size: 26px; }
+.locked { background: var(--ok); color: #fff; padding: 10px 12px; border-radius: 10px; margin-top: 10px; font-size: 14px; }
+.delete { background: none; border: 0; color: var(--short); font-size: 22px; width: 44px; height: 44px; }
+.empty { text-align: center; color: var(--muted); padding: 24px 10px; }
+
+/* ===== 4. BOTTOM TABS AND POP-UP MESSAGE ===== */
+.tabs { display: flex; gap: 6px; margin-top: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
+.tabs button { flex: 1; background: none; border: 0; border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 600; padding: 10px 2px; }
+.linkbtn { width: auto; margin: 0; padding: 2px 0; background: none; border: 0; color: var(--main); font-size: 13px; text-decoration: underline; }
+.tabs button.active { background: var(--main); color: var(--main-text); }
+#toast { z-index: 80; display: none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 20px; font-size: 14px; }
+
+/* ===== 5. PRINTING (Print / Save as PDF shows only the report) ===== */
+@media print {
+  body { background: #fff; color: #000; }
+  .tabs, button, #tab-count, #tab-items, #toast, .back, .progress { display: none !important; }
+  .item, .stat, .box { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+
+<!-- ===== SCREEN 1: LIST OF AUDITS ===== -->
+<div class="page" id="home">
+  <h1>Store audits</h1>
+  <div class="muted" id="homeBiz"></div>
+  <div class="box">
+    <h2>New audit</h2>
+    <div class="grid">
+      <input id="newStore" class="wide" placeholder="Store name and branch">
+      <input id="newAuditor" placeholder="Auditor name">
+      <input id="newDate" type="date">
+    </div>
+    <button class="button" id="createAudit">Start audit</button>
+  </div>
+  <div id="auditList"></div>
+  <div class="box">
+    <h2>Backup</h2>
+    <p class="muted">Audits are saved on this device only. Download a backup after every job.</p>
+    <p id="backupNote" class="meta"></p>
+    <button class="button plain" id="backupBtn">Download backup</button>
+    <button class="button plain" id="restoreBtn">Restore from backup</button>
+    <input type="file" id="restoreFile" accept=".json" class="hidden">
+    <button class="button danger" id="wipeBtn">Wipe all audits from this device</button>
+  </div>
+  <div class="box">
+    <h2>Settings</h2>
+    <input id="setBusiness" placeholder="Business name">
+    <input id="setTolerance" type="number" step="any" min="0" placeholder="Recount tolerance %" style="margin-top:8px">
+    <p class="meta">An item is flagged for a recount when its count differs from the expected quantity by more than this percentage.</p>
+    <button class="button plain" id="passBtn">Set passcode</button>
+    <button class="button plain hidden" id="passRemoveBtn">Remove passcode</button>
+  </div>
+  <p class="meta" id="verNote"></p>
+</div>
+
+<!-- ===== SCREEN 2: ONE AUDIT ===== -->
+<div class="page hidden" id="auditView">
+  <button class="back" id="backBtn">‹ All audits</button>
+  <h1 id="auditTitle"></h1>
+  <div class="muted" id="auditMeta"></div>
+  <div class="progress"><div id="bar"></div></div>
+  <div class="tabs" id="tabs">
+  <button class="active" data-tab="count">Count</button>
+  <button data-tab="items">Items</button>
+  <button data-tab="report">Report</button>
+  <button data-tab="history">History</button>
+</div>
+
+  <!-- Count tab -->
+  <section id="tab-count">
+    <button class="button" id="scanBtn" style="margin-top:12px">Scan barcode with camera</button>
+    <input id="search" type="search" placeholder="Search, or scan a barcode and press Enter" autocomplete="off" style="margin-top:12px">
+    <div class="filters">
+      <button class="filter active" data-filter="all">All</button>
+      <button class="filter" data-filter="todo">Not counted</button>
+      <button class="filter" data-filter="diff">Variances</button>
+      <button class="filter" data-filter="owned">Store stock</button>
+      <button class="filter" data-filter="consignment">Consignment</button>
+      <button class="filter" data-filter="dups">Duplicates</button>
+      <button class="filter" data-filter="damaged">Damaged</button>
+      <button class="filter" data-filter="recount">Recount</button>
+    </div>
+    <select id="zoneSelect" style="margin-bottom:8px"></select>
+    <button class="button plain hidden" id="zoneDone" style="margin-top:0;margin-bottom:12px"></button>
+    <div id="itemList"></div>
+  </section>
+
+  <!-- Items tab -->
+  <section id="tab-items" class="hidden">
+    <div class="box">
+      <h2>Stock cut-off</h2>
+      <p class="meta">When the expected quantities were taken from the system, and any sales, deliveries or transfers during the count.</p>
+      <input id="cutoffAt" type="datetime-local">
+      <textarea id="cutoffNote" rows="3" placeholder="e.g. Deliveries received after 14:00 are not booked yet" style="margin-top:8px"></textarea>
+    </div>
+    <div class="box">
+      <h2>Import the store’s stock file</h2>
+      <p class="muted">A CSV with columns: Name, Barcode, Product code, Expected, Type, Supplier, Zone. Zone is Paint, Hardware, Bulk, Yard, Plumbing or Electrical. Codes can keep their leading zeros, and a minus after a number (1.00-) is read as negative. Type is "Consignment" or left empty for store stock. A header row is skipped.</p>
+      <button class="button" id="importFileBtn">Choose CSV or Excel file</button>
+      <input type="file" id="importFile" accept=".csv,.txt,.xlsx" class="hidden">
+      <textarea id="pasteText" rows="3" placeholder="Or paste lines here" style="margin-top:8px"></textarea>
+      <button class="button plain" id="pasteBtn">Import pasted lines</button>
+    </div>
+    <div class="box">
+      <h2>Add one item</h2>
+      <div class="grid">
+        <input id="addName" class="wide" placeholder="Item name">
+        <input id="addBarcode" inputmode="numeric" placeholder="Barcode">
+        <input id="addCode" placeholder="Product code">
+        <input id="addExpected" class="wide" type="number" step="any" placeholder="Expected qty (leave empty if none)">
+        <select id="addType" class="wide">
+          <option value="owned">Store stock</option>
+          <option value="consignment">Consignment stock</option>
+        </select>
+        <input id="addSupplier" class="wide" placeholder="Supplier (consignment only)">
+        <select id="addZone" class="wide"></select>
+      </div>
+      <button class="button" id="addBtn">Add item</button>
+    </div>
+    <div class="box">
+      <h2>Items in this audit</h2>
+      <div id="manageList"></div>
+    </div>
+  </section>
+
+  <!-- Report tab -->
+  <!-- History tab -->
+  <section id="tab-history" class="hidden">
+    <input id="histSearch" type="search" placeholder="Filter by item, code or event" autocomplete="off" style="margin-top:12px">
+    <div id="histList" style="margin-top:12px"></div>
+    <button class="button plain" id="histCsvBtn">Download history (CSV)</button>
+  </section>
+
+  <section id="tab-report" class="hidden">
+    <div class="box" id="repHead"></div>
+    <div class="stats">
+      <div class="stat"><strong id="sCounted">0</strong><span class="muted">Counted</span></div>
+      <div class="stat"><strong id="sMatch">0</strong><span class="muted">Match</span></div>
+      <div class="stat"><strong id="sDiff">0</strong><span class="muted">Differ</span></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><strong id="uTotal">0</strong><span class="muted">Total units</span></div>
+      <div class="stat"><strong id="uGood">0</strong><span class="muted">Good</span></div>
+      <div class="stat"><strong id="uBad" style="color:var(--short)">0</strong><span class="muted">Damaged</span></div>
+    </div>
+    <div class="filters">
+      <button class="filter" id="basisTotal">Variance uses total stock</button>
+      <button class="filter" id="basisGood">Variance uses good stock only</button>
+    </div>
+    <div id="reportList"></div>
+    <div id="signedBox"></div>
+    <button class="button" id="signBtn">Sign off and lock audit</button>
+    <button class="button plain" id="csvBtn">Download results (CSV)</button>
+    <button class="button plain" id="printBtn">Print or save as PDF</button>
+  </section>
+
+  <button class="button danger" id="deleteAuditBtn" style="margin-top:28px">Delete this audit</button>
+</div>
+
+<div class="scanner hidden" id="scanner">
+  <div class="view">
+    <video id="scanVideo" playsinline muted></video>
+    <div class="frame"></div>
+  </div>
+  <div class="bar">
+    <div id="scanMsg">Point the camera at a barcode</div>
+    <div class="filters" style="margin-bottom:0">
+      <button class="filter active" id="modePick">Scan, then enter amount</button>
+      <button class="filter" id="modeAdd">Add 1 per scan</button>
+    </div>
+    <button class="button plain" id="scanClose">Close camera</button>
+  </div>
+</div>
+<input type="file" id="scanPhoto" accept="image/*" capture="environment" class="hidden">
+
+<div class="modal hidden" id="promptBox">
+  <div class="modal-box">
+    <p id="promptText"></p>
+    <input id="promptInput" autocomplete="off">
+    <button class="button" id="promptYes">OK</button>
+    <button class="button plain" id="promptNo">Cancel</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="lock" style="z-index:60;background:var(--bg)">
+  <div class="modal-box" style="border:0;background:transparent">
+    <h1 id="lockTitle"></h1>
+    <p class="meta">Enter your passcode</p>
+    <input id="lockInput" type="password" inputmode="numeric" autocomplete="off" placeholder="Passcode">
+    <button class="button" id="lockBtn">Unlock</button>
+    <p id="lockMsg" class="meta" style="color:var(--short)"></p>
+  </div>
+</div>
+
+<div class="modal hidden" id="amountBox">
+  <div class="modal-box">
+    <div class="name" id="amtName" style="font-size:18px"></div>
+    <p class="meta" id="amtInfo"></p>
+    <p class="meta" id="amtPreview" style="color:var(--main)"></p>
+    <input id="amtGood" type="text" inputmode="decimal" placeholder="Good quantity" autocomplete="off">
+    <input id="amtBad" type="text" inputmode="decimal" placeholder="Damaged quantity (optional)" autocomplete="off" style="margin-top:8px">
+    <button class="button" id="amtSubmit">Submit</button>
+    <button class="button plain" id="amtNext">Submit and scan next</button>
+    <button class="button plain" id="amtCancel">Cancel</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal">
+  <div class="modal-box">
+    <p id="modalText"></p>
+    <button class="button" id="modalYes">Yes</button>
+    <button class="button plain" id="modalNo">Cancel</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ================= DATA =================
+// audits = a list of audits. Each audit has its own list of items.
+// item = { id, name, barcode, code, expected, type, supplier, counted, log: [ {at, from, to} ] }
+var VERSION = "1.4 (18 Dec 2026)";
+var KEY = "store-audit-data";
+var SKEY = "store-audit-settings";
+var ZONES = ["Paint", "Hardware", "Bulk", "Yard", "Plumbing", "Electrical"];
+var REASONS = ["Damaged stock", "Outstanding invoice", "Delivery", "To collect"];
+var settings = { businessName: "Volschenk Stock Audits", tolerance: 5, lastBackup: null, lastChange: null, pass: null };
+var zoneFilter = "";
+function loadSettings() {
+  try {
+    var saved = JSON.parse(localStorage.getItem(SKEY));
+    if (saved) Object.keys(saved).forEach(function (k) { settings[k] = saved[k]; });
+  } catch (e) {}
+}
+function saveSettings() {
+  try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+}
+var audits = [];
+var audit = null;        // the audit that is open right now
+var filter = "all";
+var tab = "count";
+
+function $(id) { return document.getElementById(id); }
+
+function load() {
+  try { audits = JSON.parse(localStorage.getItem(KEY)) || []; }
+  catch (e) { audits = []; }
+  audits.forEach(function (a) {
+    a.events = a.events || [];
+    a.items.forEach(function (i) {
+      if (i.sku && !i.barcode) { i.barcode = i.sku; }
+      i.code = i.code || "";
+      i.zone = i.zone || "";
+    });
+  });
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(audits)); } catch (e) {}
+  settings.lastChange = nowIso();
+  saveSettings();
+}
+
+// ================= SMALL HELPERS =================
+function esc(t) {
+  var map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+  return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return map[c]; });
+}
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+// Numbers. Unisolve writes a negative with the minus AFTER the number, like 1.00-
+function parseNumber(t) {
+  t = String(t == null ? "" : t).trim();
+  var negative = /-$/.test(t);
+  if (negative) t = t.slice(0, -1);
+  if (t === "" || isNaN(Number(t))) return null;
+  var n = Math.round(Number(t) * 100) / 100;
+  return negative ? -n : n;
+}
+// counts and costs: whole or decimal, never below zero
+function toNum(t) {
+  var n = parseNumber(t);
+  return n == null ? null : Math.max(0, n);
+}
+function fmt(n) { return n == null ? "–" : String(Math.round(n * 100) / 100); }
+// Reads what was typed in a count box.  "20+120+24" adds up to 164.  "+24" adds 24 to the current count.
+// Returns { value, note }, or false if it isn't a number or a sum.
+function readCount(text, current) {
+  text = String(text).replace(/\s/g, "");
+  if (text === "") return { value: null, note: "" };
+  var adding = text.charAt(0) === "+";
+  if (adding) text = text.slice(1);
+  var parts = text.split("+"), total = 0;
+  for (var i = 0; i < parts.length; i++) {
+    var n = toNum(parts[i]);
+    if (n == null) return false;
+    total += n;
+  }
+  var value = Math.round((adding ? (current || 0) + total : total) * 100) / 100;
+  return { value: value, note: (adding || parts.length > 1) ? (adding ? "+" : "") + text : "" };
+}
+// Unisolve codes start with zeros (000000011730). Ignore them when matching so 11730 finds it.
+function stripZeros(t) { return String(t || "").toLowerCase().replace(/^0+(?=.)/, ""); }
+function matchesCode(item, q) {
+  q = stripZeros(q);
+  return !!q && (stripZeros(item.barcode) === q || stripZeros(item.code) === q);
+}
+function codeHasPart(item, q) {
+  q = stripZeros(q);
+  return !!q && (stripZeros(item.barcode).indexOf(q) >= 0 || stripZeros(item.code).indexOf(q) >= 0);
+}
+function nowIso() { return new Date().toISOString(); }
+function nice(iso) { return new Date(iso).toLocaleString(); }
+// good + damaged, the total physically on hand
+function totalOf(item) { return Math.round(((item.counted || 0) + (item.damaged || 0)) * 100) / 100; }
+// the figure compared with the expected quantity. Total by default, or good stock only (a setting on the Report tab)
+function haveOf(item) { return audit && audit.basis === "good" ? (item.counted || 0) : totalOf(item); }
+function diffOf(item) {
+  if (item.counted == null || item.expected == null) return null;
+  return Math.round((haveOf(item) - item.expected) * 100) / 100;
+}
+// Outside tolerance = differs from the expected quantity by more than the set percentage.
+function outsideTolerance(item) {
+  var d = diffOf(item);
+  if (d == null || d === 0) return false;
+  var base = Math.abs(item.expected);
+  if (!base) return true;
+  return Math.abs(d) / base * 100 > settings.tolerance;
+}
+function needsRecount(item) { return outsideTolerance(item) && !item.recounted; }
+function zoneOptions(selected) {
+  return '<option value="">No zone</option>' + ZONES.map(function (z) {
+    return '<option' + (selected === z ? " selected" : "") + '>' + z + '</option>';
+  }).join("");
+}
+function zoneFrom(text) {
+  var t = String(text || "").trim().toLowerCase();
+  return ZONES.filter(function (z) { return z.toLowerCase() === t; })[0] || "";
+}
+function isLocked() { return audit && audit.signedOff; }
+function toast(text) {
+  var t = $("toast");
+  t.textContent = text; t.style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(function () { t.style.display = "none"; }, 1800);
+}
+// Our own pop-up question. Works everywhere, unlike the browser's confirm().
+function askConfirm(text, yesLabel, onYes, noCancel) {
+  $("modalText").textContent = text;
+  $("modalNo").classList.toggle("hidden", !!noCancel);
+  $("modalYes").textContent = yesLabel;
+  $("modal").classList.remove("hidden");
+  $("modalYes").onclick = function () { $("modal").classList.add("hidden"); onYes(); };
+  $("modalNo").onclick = function () { $("modal").classList.add("hidden"); };
+}
+// A pop-up with a text box. onYes gets what was typed.
+function askText(text, placeholder, yesLabel, onYes, inputType) {
+  $("promptText").textContent = text;
+  $("promptInput").type = inputType || "text";
+  $("promptInput").placeholder = placeholder;
+  $("promptInput").value = "";
+  $("promptYes").textContent = yesLabel;
+  $("promptBox").classList.remove("hidden");
+  setTimeout(function () { $("promptInput").focus(); }, 50);
+  $("promptYes").onclick = function () {
+    var v = $("promptInput").value.trim();
+    if (!v) { toast("Please type something"); return; }
+    $("promptBox").classList.add("hidden");
+    onYes(v);
+  };
+  $("promptNo").onclick = function () { $("promptBox").classList.add("hidden"); };
+}
+function download(filename, text, type) {
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: type }));
+  link.download = filename;
+  link.click();
+}
+// the text shown under an item name: product code first, it is the shorter one
+function codesOf(item) {
+  return [item.code ? "Code " + item.code : "", item.barcode ? "Barcode " + item.barcode : "", item.zone || ""].filter(Boolean).join(", ");
+}
+// Things that happen to the audit itself (not a count) are kept as events.
+function logEvent(text) {
+  audit.events = audit.events || [];
+  audit.events.push({ at: nowIso(), text: text });
+}
+// An item is flagged when its name, code or barcode is also used by another item in the audit.
+function duplicateIds() {
+  var groups = {}, flagged = {};
+  audit.items.forEach(function (i) {
+    var keys = {};
+    keys["n:" + String(i.name).toLowerCase().replace(/\s+/g, " ").trim()] = true;
+    if (i.barcode) keys["k:" + stripZeros(i.barcode)] = true;
+    if (i.code) keys["k:" + stripZeros(i.code)] = true;
+    Object.keys(keys).forEach(function (k) {
+      groups[k] = groups[k] || [];
+      groups[k].push(i.id);
+    });
+  });
+  Object.keys(groups).forEach(function (k) {
+    if (groups[k].length > 1) groups[k].forEach(function (id) { flagged[id] = true; });
+  });
+  return flagged;
+}
+var DUP_TEXT = "Possible duplicate: another item has the same name or code";
+function findItem(id) {
+  return audit.items.filter(function (i) { return i.id === id; })[0];
+}
+
+// ================= SCREEN 1: AUDIT LIST =================
+function drawHome() {
+  $("homeBiz").textContent = settings.businessName;
+  var changed = audits.length && (!settings.lastBackup || (settings.lastChange && settings.lastChange > settings.lastBackup));
+  $("backupNote").style.color = changed ? "var(--over)" : "";
+  $("backupNote").textContent = changed
+    ? "Backup recommended. " + (settings.lastBackup ? "Audits changed since your last backup on " + nice(settings.lastBackup) + "." : "You haven’t downloaded a backup yet.")
+    : (settings.lastBackup ? "Last backup: " + nice(settings.lastBackup) : "");
+  if (audits.length === 0) {
+    $("auditList").innerHTML = '<div class="empty">No audits yet. Start one above.</div>';
+    return;
+  }
+  var html = "";
+  audits.slice().reverse().forEach(function (a) {
+    var done = a.items.filter(function (i) { return i.counted != null; }).length;
+    html += '<div class="item" data-open="' + a.id + '"><div class="info">' +
+      '<div class="name">' + esc(a.store) + '</div>' +
+      '<div class="meta">' + esc(a.date) + ', ' + esc(a.auditor) + '. ' + done + ' of ' + a.items.length + ' counted' +
+      (a.signedOff ? '. Signed off.' : '') + '</div></div></div>';
+  });
+  $("auditList").innerHTML = html;
+}
+
+$("newDate").value = new Date().toISOString().slice(0, 10);
+
+$("createAudit").addEventListener("click", function () {
+  var store = $("newStore").value.trim();
+  if (!store) { toast("Enter the store name"); return; }
+  var a = { id: newId(), store: store, auditor: $("newAuditor").value.trim(),
+            date: $("newDate").value, created: nowIso(), signedOff: null, items: [],
+            events: [{ at: nowIso(), text: "Audit started" }] };
+  audits.push(a);
+  save();
+  $("newStore").value = "";
+  openAudit(a.id);
+  showTab("items");   // a new audit needs items first
+});
+
+$("auditList").addEventListener("click", function (e) {
+  var row = e.target.closest("[data-open]");
+  if (row) openAudit(row.getAttribute("data-open"));
+});
+
+function openAudit(id) {
+  audit = audits.filter(function (a) { return a.id === id; })[0];
+  $("home").classList.add("hidden");
+  $("histSearch").value = "";
+  $("auditView").classList.remove("hidden");
+  $("tabs").classList.remove("hidden");
+  showTab("count");
+}
+
+$("backBtn").addEventListener("click", function () {
+  audit = null;
+  $("auditView").classList.add("hidden");
+  $("tabs").classList.add("hidden");
+  $("home").classList.remove("hidden");
+  drawHome();
+});
+
+// Settings and passcode
+function drawSettings() {
+  $("setBusiness").value = settings.businessName;
+  $("setTolerance").value = settings.tolerance;
+  $("passBtn").textContent = settings.pass ? "Change passcode" : "Set passcode";
+  $("passRemoveBtn").classList.toggle("hidden", !settings.pass);
+}
+$("setBusiness").addEventListener("change", function () {
+  settings.businessName = this.value.trim() || "Stock Audit";
+  saveSettings(); drawHome(); toast("Business name saved");
+});
+$("setTolerance").addEventListener("change", function () {
+  var n = toNum(this.value);
+  settings.tolerance = n == null ? 5 : n;
+  this.value = settings.tolerance;
+  saveSettings(); toast("Tolerance is now " + settings.tolerance + "%");
+});
+
+async function hashPass(pass, salt) {
+  var buffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + pass));
+  return Array.from(new Uint8Array(buffer)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+}
+function showLock() {
+  $("lockTitle").textContent = settings.businessName;
+  $("lockInput").value = "";
+  $("lockMsg").textContent = "";
+  $("lock").classList.remove("hidden");
+}
+function tryUnlock() {
+  hashPass($("lockInput").value, settings.pass.salt).then(function (hash) {
+    if (hash === settings.pass.hash) { $("lock").classList.add("hidden"); }
+    else { $("lockMsg").textContent = "Wrong passcode"; $("lockInput").value = ""; }
+  });
+}
+$("lockBtn").addEventListener("click", tryUnlock);
+$("lockInput").addEventListener("keydown", function (e) { if (e.key === "Enter") tryUnlock(); });
+
+$("passBtn").addEventListener("click", function () {
+  if (!window.crypto || !crypto.subtle) { toast("Passcodes need the https web address"); return; }
+  askText("Choose a passcode of at least 4 characters. If you forget it, the only way back in is to clear this app’s data in Chrome, which erases the audits, so download a backup first.", "New passcode", "Next", function (first) {
+    if (first.length < 4) { toast("Use at least 4 characters"); return; }
+    askText("Type it again to confirm.", "Same passcode", "Set passcode", function (second) {
+      if (first !== second) { toast("They didn’t match"); return; }
+      var salt = newId();
+      hashPass(first, salt).then(function (hash) {
+        settings.pass = { salt: salt, hash: hash };
+        saveSettings(); drawSettings(); toast("Passcode set");
+      });
+    }, "password");
+  }, "password");
+});
+$("passRemoveBtn").addEventListener("click", function () {
+  askText("Type your passcode to remove it.", "Passcode", "Remove", function (typed) {
+    hashPass(typed, settings.pass.salt).then(function (hash) {
+      if (hash !== settings.pass.hash) { toast("Wrong passcode"); return; }
+      settings.pass = null;
+      saveSettings(); drawSettings(); toast("Passcode removed");
+    });
+  }, "password");
+});
+// lock again after the app has been in the background for two minutes
+var hiddenAt = 0;
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) { hiddenAt = Date.now(); }
+  else if (settings.pass && hiddenAt && Date.now() - hiddenAt > 120000) { showLock(); }
+});
+
+// Backup and restore
+function downloadBackup() {
+  download("audit-backup-" + new Date().toISOString().slice(0, 10) + ".json",
+           JSON.stringify(audits, null, 2), "application/json");
+  settings.lastBackup = nowIso();
+  saveSettings();
+  drawHome();
+}
+$("backupBtn").addEventListener("click", downloadBackup);
+$("wipeBtn").addEventListener("click", function () {
+  if (!audits.length) { toast("There is nothing to wipe"); return; }
+  askConfirm("Delete ALL " + audits.length + " audit" + (audits.length > 1 ? "s" : "") + " from this device?\n\nThis can’t be undone. Backup files you downloaded earlier are not affected, so delete those yourself if the client data must be gone.", "Wipe everything", function () {
+    audits = [];
+    save();
+    drawHome();
+    toast("All audits wiped");
+  });
+});
+$("restoreBtn").addEventListener("click", function () { $("restoreFile").click(); });
+$("restoreFile").addEventListener("change", function () {
+  var file = this.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    try {
+      var data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw new Error();
+      askConfirm("Replace all audits on this device with the backup?", "Replace", function () {
+        audits = data; save(); drawHome(); toast("Backup restored");
+      });
+    } catch (err) { toast("That file is not an audit backup"); }
+  };
+  reader.readAsText(file);
+  this.value = "";
+});
+
+// ================= SCREEN 2: ONE AUDIT =================
+function drawHeader() {
+  var done = audit.items.filter(function (i) { return i.counted != null; }).length;
+  $("auditTitle").textContent = audit.store;
+  $("auditMeta").textContent = audit.date + ", auditor: " + (audit.auditor || "not set") +
+    ". " + done + " of " + audit.items.length + " counted" + (isLocked() ? ". Locked." : "");
+  $("bar").style.width = audit.items.length ? (done / audit.items.length * 100) + "%" : "0%";
+}
+
+// ---------- Count tab ----------
+// BLIND COUNT: the expected quantity is never shown before an item is counted.
+function drawZoneBar() {
+  var real = zoneFilter && zoneFilter !== "__none";
+  $("zoneDone").classList.toggle("hidden", !real);
+  if (real) {
+    var done = audit.zonesDone && audit.zonesDone[zoneFilter];
+    $("zoneDone").textContent = done ? zoneFilter + " is marked complete. Tap to reopen" : "Mark " + zoneFilter + " as complete";
+  }
+}
+function drawCount() {
+  drawZoneBar();
+  var dups = duplicateIds();
+  var search = $("search").value.trim().toLowerCase();
+  var html = "";
+  audit.items.forEach(function (item) {
+    var d = diffOf(item);
+    var text = (item.name + " " + item.barcode + " " + item.code).toLowerCase();
+    if (search && text.indexOf(search) < 0 && !codeHasPart(item, search)) return;
+    if (filter === "todo" && item.counted != null) return;
+    if (filter === "diff" && !d) return;
+    if (filter === "owned" && item.type === "consignment") return;
+    if (filter === "consignment" && item.type !== "consignment") return;
+    if (filter === "dups" && !dups[item.id]) return;
+    if (filter === "damaged" && !(item.damaged > 0)) return;
+    if (filter === "recount" && !needsRecount(item)) return;
+    if (zoneFilter === "__none" ? item.zone : (zoneFilter && item.zone !== zoneFilter)) return;
+
+    var cls = "item", note = "";
+    var last = null;
+    (item.log || []).forEach(function (l) { if (l.field !== "damaged") last = l; });
+    var lots = last && last.note ? '<div class="meta">Counted as ' + esc(last.note) + ' = ' + fmt(item.counted) + '</div>' : "";
+    var split = (item.counted != null || item.damaged > 0)
+      ? '<div class="meta"><strong>Total ' + fmt(totalOf(item)) + '</strong> (good ' + fmt(item.counted || 0) + ', damaged ' + fmt(item.damaged || 0) + ')</div>' : "";
+    var recountLine = needsRecount(item)
+      ? '<div class="meta" style="color:var(--short)">Outside ' + fmt(settings.tolerance) + '% tolerance. Recount needed. <button class="linkbtn" data-recount="' + item.id + '">Recount</button></div>'
+      : (item.recounted ? '<div class="meta" style="color:var(--ok)">Recounted</div>' : "");
+    var tag = item.type === "consignment" ? "Consignment: " + (item.supplier || "no supplier set") : "";
+    if (item.counted != null) {
+      if (!d) { cls += " match"; note = '<div class="meta" style="color:var(--ok)">Matches</div>'; }
+      else {
+        cls += d > 0 ? " more" : " less";
+        note = '<div class="meta" style="color:' + (d > 0 ? "var(--over)" : "var(--short)") + '">' +
+          (d > 0 ? "+" : "") + fmt(d) + ' vs expected ' + fmt(item.expected) + '</div>';
+      }
+    }
+    html += '<div class="' + cls + '" data-id="' + item.id + '"><div class="info">' +
+      '<div class="name">' + esc(item.name) + '</div>' +
+      '<div class="meta">' + esc(codesOf(item)) + '</div>' +
+      (tag ? '<div class="meta" style="color:var(--over)">' + esc(tag) + '</div>' : '') +
+      (dups[item.id] ? '<div class="meta" style="color:var(--over)">' + DUP_TEXT + '</div>' : '') + split + lots + note + recountLine +
+      (item.log && item.log.length ? '<div class="meta"><button class="linkbtn" data-hist="' + item.id + '">History (' + item.log.length + ')</button></div>' : '') +
+      '</div><div class="counter">' +
+      '<button data-act="minus" aria-label="Subtract one"' + (isLocked() ? " disabled" : "") + '>−</button>' +
+      '<input type="text" placeholder="–" aria-label="Count. A sum such as 20+120+24 also works" value="' +
+        (item.counted == null ? "" : item.counted) + '"' + (isLocked() ? " disabled" : "") + '>' +
+      '<button class="add" data-act="plus" aria-label="Add one"' + (isLocked() ? " disabled" : "") + '>+</button>' +
+      '</div>' +
+      '<div class="damaged"><span>Damaged</span>' +
+      '<button data-act="dminus" aria-label="Subtract one damaged"' + (isLocked() ? " disabled" : "") + '>−</button>' +
+      '<input type="text" data-dmg="1" placeholder="0" aria-label="Damaged units" value="' + (item.damaged == null ? "" : item.damaged) + '"' + (isLocked() ? " disabled" : "") + '>' +
+      '<button data-act="dplus" aria-label="Add one damaged"' + (isLocked() ? " disabled" : "") + '>+</button>' +
+      '</div></div>';
+  });
+  $("itemList").innerHTML = html || '<div class="empty">' +
+    (audit.items.length ? "Nothing matches this view." : "Import the store’s stock file on the Items tab.") + '</div>';
+}
+
+// Every change is written to the item's log: the audit trail.
+// Writes one line in the item's history. A run of + / - taps is folded into a single line
+// that is updated, so the history isn't filled with +1 entries. Typed and submitted amounts get their own line.
+function logChange(item, field, from, to, note, tap) {
+  item.log = item.log || [];
+  var prev = item.log[item.log.length - 1];
+  if (tap && prev && prev.tap && (prev.field || "count") === field) {
+    prev.to = to;
+    prev.at = nowIso();
+    return;
+  }
+  var entry = { at: nowIso(), from: from, to: to, note: note || "" };
+  if (field === "damaged") entry.field = "damaged";
+  if (tap) entry.tap = true;
+  item.log.push(entry);
+}
+function setCount(item, value, note, tap) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  if (value === item.counted) return;
+  logChange(item, "count", item.counted, value, note, tap);
+  item.counted = value;
+  item.recounted = false;   // a changed count has to be checked against the tolerance again
+  save();
+  drawHeader();
+  drawCount();
+}
+
+function setDamaged(item, value, note, tap) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  if (value === item.damaged || (value == null && item.damaged == null)) return;
+  logChange(item, "damaged", item.damaged == null ? null : item.damaged, value, note, tap);
+  item.damaged = value;
+  save();
+  drawCount();
+}
+$("itemList").addEventListener("click", function (e) {
+  var rc = e.target.closest("[data-recount]");
+  if (rc) {
+    var again = findItem(rc.getAttribute("data-recount"));
+    if (isLocked()) { toast("This audit is signed off"); return; }
+    askText("Recount " + again.name + ". Your first count was " + fmt(again.counted) + ". Type the good quantity you count now.", "Recount quantity", "Save recount", function (typed) {
+      var v = toNum(typed);
+      if (v == null) { toast("Type a number"); return; }
+      again.log = again.log || [];
+      again.log.push({ at: nowIso(), from: again.counted, to: v, recount: true });
+      again.counted = v;
+      again.recounted = true;
+      save(); drawAll();
+      toast(again.name + " recounted: " + fmt(v));
+    }, "number");
+    return;
+  }
+  var h = e.target.closest("[data-hist]");
+  if (h) {
+    $("histSearch").value = findItem(h.getAttribute("data-hist")).name;
+    showTab("history");
+    return;
+  }
+  var btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  var item = findItem(btn.closest("[data-id]").getAttribute("data-id"));
+  var act = btn.getAttribute("data-act");
+  if (act === "dplus" || act === "dminus") {
+    var hurt = item.damaged || 0;
+    setDamaged(item, Math.round((act === "dplus" ? hurt + 1 : Math.max(0, hurt - 1)) * 100) / 100, "", true);
+    return;
+  }
+  var current = item.counted || 0;
+  setCount(item, Math.round((act === "plus" ? current + 1 : Math.max(0, current - 1)) * 100) / 100, "", true);
+});
+$("itemList").addEventListener("change", function (e) {
+  if (e.target.tagName !== "INPUT") return;
+  var item = findItem(e.target.closest("[data-id]").getAttribute("data-id"));
+  var damagedBox = e.target.hasAttribute("data-dmg");
+  var result = readCount(e.target.value, damagedBox ? item.damaged : item.counted);
+  if (!result) { toast("Type a number, or a sum like 20+120+24"); drawCount(); return; }
+  if (damagedBox) setDamaged(item, result.value, result.note);
+  else setCount(item, result.value, result.note);
+});
+
+$("search").addEventListener("input", drawCount);
+// A barcode scanner types the barcode and presses Enter. Typing the product code works too: add one to that item.
+$("search").addEventListener("keydown", function (e) {
+  if (e.key !== "Enter") return;
+  var code = this.value.trim().toLowerCase();
+  var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
+  if (item) { setCount(item, Math.round(((item.counted || 0) + 1) * 100) / 100); toast(item.name + ": " + item.counted); }
+  else if (code) toast("No item with barcode or code " + code);
+  this.value = "";
+  drawCount();
+});
+
+document.querySelector(".filters").addEventListener("click", function (e) {
+  var btn = e.target.closest(".filter");
+  if (!btn) return;
+  filter = btn.getAttribute("data-filter");
+  document.querySelectorAll(".filter").forEach(function (b) { b.classList.toggle("active", b === btn); });
+  drawCount();
+});
+
+// ---------- Camera scanning ----------
+// Uses the barcode reader built into Chrome on Android (BarcodeDetector).
+var scanStream = null, scanTimer = null, scanBusy = false;
+var scanMode = "pick", lastScan = "", lastSeen = 0, detector = null;
+
+function beep(ok) {
+  try {
+    beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = beep.ctx.createOscillator(), g = beep.ctx.createGain();
+    o.frequency.value = ok ? 880 : 220;
+    g.gain.value = 0.1;
+    o.connect(g); g.connect(beep.ctx.destination);
+    o.start(); o.stop(beep.ctx.currentTime + (ok ? 0.08 : 0.25));
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+}
+function say(text) { $("scanMsg").textContent = text; toast(text); }
+
+function handleScan(code) {
+  var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
+  if (!item) { say("No item with code " + code); beep(false); return; }
+  if (isLocked()) { say("This audit is signed off"); beep(false); return; }
+  if (scanMode === "pick") {
+    stopScanner();
+    beep(true);
+    openAmount(item);
+    return;
+  }
+  setCount(item, Math.round(((item.counted || 0) + 1) * 100) / 100);
+  say(item.name + ": " + fmt(item.counted));
+  beep(true);
+}
+
+function scanLoop() {
+  var video = $("scanVideo");
+  if (scanBusy || video.readyState < 2) return;
+  scanBusy = true;
+  detector.detect(video).then(function (found) {
+    scanBusy = false;
+    if (!found.length) return;
+    var code = found[0].rawValue, now = Date.now();
+    // a label that stays in view is counted once; take it away and scan again to count it again
+    var same = code === lastScan && now - lastSeen < 700;
+    lastSeen = now;
+    if (same) return;
+    lastScan = code;
+    handleScan(code);
+  }).catch(function () { scanBusy = false; });
+}
+
+function stopScanner() {
+  clearInterval(scanTimer);
+  if (scanStream) scanStream.getTracks().forEach(function (t) { t.stop(); });
+  scanStream = null;
+  $("scanner").classList.add("hidden");
+}
+
+function startScanner() {
+  if (!("BarcodeDetector" in window)) {
+    askConfirm("This browser can’t read barcodes with the camera. Use Chrome on Android, or type the code in the search box.", "OK", function () {}, true);
+    return;
+  }
+  detector = detector || new BarcodeDetector();
+  lastScan = ""; lastSeen = 0;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("scanPhoto").click(); return; }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }).then(function (stream) {
+    scanStream = stream;
+    $("scanVideo").srcObject = stream;
+    return $("scanVideo").play();
+  }).then(function () {
+    $("scanner").classList.remove("hidden");
+    $("scanMsg").textContent = "Point the camera at a barcode";
+    scanTimer = setInterval(scanLoop, 250);
+  }).catch(function () {
+    stopScanner();
+    toast("Live camera unavailable. Take a photo of the barcode instead.");
+    $("scanPhoto").click();
+  });
+}
+
+// After a scan: type how many there are, then Submit adds that amount to the count.
+var amtItem = null;
+function openAmount(item) {
+  amtItem = item;
+  $("amtName").textContent = item.name;
+  $("amtInfo").textContent = (item.counted != null || item.damaged > 0)
+    ? "So far: good " + fmt(item.counted || 0) + ", damaged " + fmt(item.damaged || 0) + ". What you type is added to this."
+    : "Not counted yet. What you type becomes the count.";
+  $("amtGood").value = "";
+  $("amtBad").value = "";
+  $("amtPreview").textContent = "";
+  $("amountBox").classList.remove("hidden");
+  setTimeout(function () { $("amtGood").focus(); }, 50);
+}
+// shows what the totals will become before Submit is pressed
+function updatePreview() {
+  if (!amtItem) return;
+  var good = readCount($("amtGood").value, 0), bad = readCount($("amtBad").value, 0), parts = [];
+  if (good && good.value != null) parts.push("good " + fmt((amtItem.counted || 0) + good.value));
+  if (bad && bad.value != null) parts.push("damaged " + fmt((amtItem.damaged || 0) + bad.value));
+  $("amtPreview").textContent = parts.length ? "After Submit: " + parts.join(", ") : "";
+}
+$("amtGood").addEventListener("input", updatePreview);
+$("amtBad").addEventListener("input", updatePreview);
+function submitAmount(scanNext) {
+  var good = readCount($("amtGood").value, 0), bad = readCount($("amtBad").value, 0);
+  if (!good || !bad) { toast("Type a number"); return; }
+  if (good.value == null && bad.value == null) { toast("Enter an amount first"); return; }
+  var name = amtItem.name;
+  if (good.value != null) setCount(amtItem, Math.round(((amtItem.counted || 0) + good.value) * 100) / 100, "+" + $("amtGood").value.replace(/\s/g, ""));
+  if (bad.value != null) setDamaged(amtItem, Math.round(((amtItem.damaged || 0) + bad.value) * 100) / 100, "+" + $("amtBad").value.replace(/\s/g, ""));
+  $("amountBox").classList.add("hidden");
+  var added = [];
+  if (good.value != null) added.push("+" + fmt(good.value) + " good");
+  if (bad.value != null) added.push("+" + fmt(bad.value) + " damaged");
+  toast(name + ": " + added.join(", ") + ". Total now " + fmt(totalOf(amtItem)));
+  amtItem = null;
+  drawAll();
+  if (scanNext) startScanner();
+}
+$("amtSubmit").addEventListener("click", function () { submitAmount(false); });
+$("amtNext").addEventListener("click", function () { submitAmount(true); });
+$("amtCancel").addEventListener("click", function () { $("amountBox").classList.add("hidden"); amtItem = null; });
+$("amtGood").addEventListener("keydown", function (e) { if (e.key === "Enter") submitAmount(false); });
+
+// fallback: take a photo of one barcode with the phone's camera app
+$("scanPhoto").addEventListener("change", function () {
+  var file = this.files[0];
+  this.value = "";
+  if (!file) return;
+  createImageBitmap(file).then(function (bitmap) { return detector.detect(bitmap); }).then(function (found) {
+    if (!found.length) { toast("No barcode found in that photo"); beep(false); return; }
+    handleScan(found[0].rawValue);
+  }).catch(function () { toast("Couldn’t read that photo"); });
+});
+
+$("scanBtn").addEventListener("click", startScanner);
+$("scanClose").addEventListener("click", stopScanner);
+$("modeAdd").addEventListener("click", function () {
+  scanMode = "add";
+  $("modeAdd").classList.add("active"); $("modePick").classList.remove("active");
+});
+$("modePick").addEventListener("click", function () {
+  scanMode = "pick";
+  $("modePick").classList.add("active"); $("modeAdd").classList.remove("active");
+});
+
+// zone dropdown and "mark complete"
+function fillZoneSelects() {
+  $("zoneSelect").innerHTML = '<option value="">All zones</option>' + ZONES.map(function (z) { return "<option>" + z + "</option>"; }).join("") + '<option value="__none">No zone</option>';
+  $("addZone").innerHTML = zoneOptions("");
+}
+$("zoneSelect").addEventListener("change", function () { zoneFilter = this.value; drawCount(); });
+$("zoneDone").addEventListener("click", function () {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  audit.zonesDone = audit.zonesDone || {};
+  var zone = zoneFilter;
+  if (audit.zonesDone[zone]) {
+    audit.zonesDone[zone] = false;
+    logEvent("Zone " + zone + " reopened");
+    save(); drawCount(); return;
+  }
+  var left = audit.items.filter(function (i) { return i.zone === zone && i.counted == null; }).length;
+  function finish() {
+    audit.zonesDone[zone] = true;
+    logEvent("Zone " + zone + " marked complete" + (left ? " with " + left + " item(s) not counted" : ""));
+    save(); drawCount();
+  }
+  if (left) askConfirm(left + " item" + (left > 1 ? "s" : "") + " in " + zone + " haven’t been counted. Mark it complete anyway?", "Mark complete", finish);
+  else finish();
+});
+
+// ---------- Items tab ----------
+// ---------- Excel (.xlsx) reader: an .xlsx file is a zip of XML files ----------
+function xmlText(t) {
+  return t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+function columnNumber(ref) {
+  var letters = ref.replace(/[^A-Z]/gi, "").toUpperCase(), n = 0;
+  for (var i = 0; i < letters.length; i++) n = n * 26 + letters.charCodeAt(i) - 64;
+  return n - 1;
+}
+async function readXlsx(buffer) {
+  var bytes = new Uint8Array(buffer), view = new DataView(buffer);
+  var end = -1;
+  for (var i = bytes.length - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  }
+  if (end < 0) throw new Error("not a zip");
+  var count = view.getUint16(end + 10, true), pos = view.getUint32(end + 16, true), files = {};
+  for (var n = 0; n < count; n++) {
+    var nameLen = view.getUint16(pos + 28, true);
+    var name = new TextDecoder().decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    files[name] = { method: view.getUint16(pos + 10, true), size: view.getUint32(pos + 20, true), offset: view.getUint32(pos + 42, true) };
+    pos += 46 + nameLen + view.getUint16(pos + 30, true) + view.getUint16(pos + 32, true);
+  }
+  async function read(name) {
+    var f = files[name];
+    if (!f) return null;
+    var start = f.offset + 30 + view.getUint16(f.offset + 26, true) + view.getUint16(f.offset + 28, true);
+    var data = bytes.subarray(start, start + f.size);
+    if (f.method === 0) return new TextDecoder().decode(data);
+    var stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return await new Response(stream).text();
+  }
+  // shared strings: Excel keeps each distinct piece of text once and cells point to it
+  var strings = [], sx = await read("xl/sharedStrings.xml");
+  if (sx) {
+    (sx.match(/<si\b[^>]*?(?:\/>|>[\s\S]*?<\/si>)/g) || []).forEach(function (si) {
+      var text = "";
+      (si.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).forEach(function (t) { text += xmlText(t.replace(/<[^>]+>/g, "")); });
+      strings.push(text);
+    });
+  }
+  var sheetName = Object.keys(files).filter(function (f) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(f); }).sort()[0];
+  if (!sheetName) throw new Error("no sheet");
+  var sheet = await read(sheetName), rows = [];
+  (sheet.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) || []).forEach(function (row) {
+    var cells = [];
+    (row.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []).forEach(function (c) {
+      var ref = (c.match(/\br="([^"]+)"/) || [])[1], type = (c.match(/\bt="([^"]+)"/) || [])[1];
+      var v = (c.match(/<v>([\s\S]*?)<\/v>/) || [])[1], value = "";
+      if (type === "s") value = strings[Number(v)] || "";
+      else if (type === "inlineStr") value = xmlText((c.match(/<t\b[^>]*>([\s\S]*?)<\/t>/) || [])[1] || "");
+      else if (v != null) value = xmlText(v);
+      cells[ref ? columnNumber(ref) : cells.length] = value;
+    });
+    for (var k = 0; k < cells.length; k++) if (cells[k] == null) cells[k] = "";
+    rows.push(cells);
+  });
+  return rows;
+}
+
+function importLines(text) {
+  importRows(text.split(/\r?\n/).map(function (line) { return line.split(","); }));
+}
+function importRows(rows) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  var added = 0, merged = [];
+  rows.forEach(function (parts) {
+    parts = parts.map(function (p) { return String(p == null ? "" : p).trim().replace(/^"|"$/g, ""); });
+    var name = parts[0];
+    if (!name || name.toLowerCase() === "name") return;   // skip blanks and header row
+    var barcode = parts[1] || "";
+    var code = parts[2] || "";
+    var type = /^c/i.test(parts[4] || "") ? "consignment" : "owned";
+    var supplier = type === "consignment" ? (parts[5] || "") : "";
+    var zone = zoneFrom(parts[6]);
+    var existing = (barcode || code) && audit.items.filter(function (i) {
+      return (barcode && stripZeros(i.barcode) === stripZeros(barcode)) || (code && stripZeros(i.code) === stripZeros(code));
+    })[0];
+    if (existing) {
+      var oldExpected = existing.expected, newExpected = parseNumber(parts[3]);
+      merged.push(name + (oldExpected !== newExpected ? " (expected " + fmt(oldExpected) + " became " + fmt(newExpected) + ")" : ""));
+      if (oldExpected !== newExpected) { logEvent("Expected for " + name + " changed from " + fmt(oldExpected) + " to " + fmt(newExpected)); }
+      existing.name = name;
+      existing.barcode = barcode || existing.barcode;
+      existing.code = code || existing.code;
+      existing.expected = parseNumber(parts[3]);
+      if (parts[4]) { existing.type = type; existing.supplier = supplier; }
+      if (zone) { existing.zone = zone; }
+    } else {
+      audit.items.push({ id: newId(), name: name, barcode: barcode, code: code,
+                         expected: parseNumber(parts[3]), type: type, supplier: supplier, zone: zone, counted: null, log: [] });
+    }
+    added++;
+  });
+  if (added) { logEvent((added - merged.length) + " item(s) added" + (merged.length ? ", " + merged.length + " merged with existing items" : "")); }
+  save();
+  drawAll();
+  if (merged.length) {
+    var list = merged.slice(0, 8).join("\n") + (merged.length > 8 ? "\nand " + (merged.length - 8) + " more" : "");
+    askConfirm(merged.length + " line" + (merged.length > 1 ? "s were" : " was") + " duplicates of items already in this audit, so they were merged instead of added twice:\n\n" + list, "OK", function () {}, true);
+  } else {
+    toast(added + " items imported");
+  }
+}
+
+$("importFileBtn").addEventListener("click", function () { $("importFile").click(); });
+$("importFile").addEventListener("change", function () {
+  var file = this.files[0];
+  this.value = "";
+  if (!file) return;
+  var name = file.name.toLowerCase();
+  var reader = new FileReader();
+  if (/\.xlsx$/.test(name)) {
+    reader.onload = function () {
+      readXlsx(reader.result).then(importRows).catch(function () {
+        toast("Couldn’t read that Excel file. Try saving it as CSV.");
+      });
+    };
+    reader.readAsArrayBuffer(file);
+  } else if (/\.xls$/.test(name)) {
+    toast("Old .xls files aren’t supported. Save it as .xlsx or CSV.");
+  } else {
+    reader.onload = function () {
+      var text = reader.result;
+      // a file that isn't plain text (a zip, a PDF) shows up as broken characters. Don't import that.
+      if (text.indexOf("\uFFFD") >= 0 || text.slice(0, 2) === "PK") {
+        askConfirm("That file isn’t a CSV or an .xlsx Excel file, so nothing was imported.", "OK", function () {}, true);
+        return;
+      }
+      importLines(text);
+    };
+    reader.readAsText(file);
+  }
+});
+$("pasteBtn").addEventListener("click", function () {
+  importLines($("pasteText").value);
+  $("pasteText").value = "";
+});
+$("addBtn").addEventListener("click", function () {
+  var name = $("addName").value.trim();
+  if (!name) { toast("Enter an item name"); return; }
+  importLines([name, $("addBarcode").value, $("addCode").value, $("addExpected").value, $("addType").value, $("addSupplier").value, $("addZone").value].join(","));
+  ["addName", "addBarcode", "addCode", "addExpected", "addSupplier"].forEach(function (id) { $(id).value = ""; });
+});
+
+function drawManage() {
+  $("cutoffAt").value = audit.cutoffAt || "";
+  $("cutoffNote").value = audit.cutoffNote || "";
+  $("cutoffAt").disabled = $("cutoffNote").disabled = !!isLocked();
+  var dups = duplicateIds();
+  var html = "";
+  audit.items.forEach(function (item) {
+    html += '<div class="item"><div class="info"><div class="name">' + esc(item.name) + '</div>' +
+      '<div class="meta">' + esc(codesOf(item)) +
+      (item.expected != null ? ". Expected " + item.expected : "") +
+      (item.type === "consignment" ? ". Consignment: " + esc(item.supplier || "no supplier") : "") + '</div>' +
+      (dups[item.id] ? '<div class="meta" style="color:var(--over)">' + DUP_TEXT + '</div>' : '') +
+      '<select class="zonesel" data-zone="' + item.id + '"' + (isLocked() ? " disabled" : "") + '>' + zoneOptions(item.zone) + '</select></div>' +
+      (isLocked() ? "" : '<button class="delete" data-del="' + item.id + '" aria-label="Delete item">×</button>') + '</div>';
+  });
+  $("manageList").innerHTML = html || '<div class="empty">No items yet.</div>';
+}
+$("manageList").addEventListener("change", function (e) {
+  if (!e.target.hasAttribute("data-zone")) return;
+  findItem(e.target.getAttribute("data-zone")).zone = e.target.value;
+  save(); drawAll();
+});
+$("manageList").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-del]");
+  if (!btn) return;
+  var gone = findItem(btn.getAttribute("data-del"));
+  logEvent("Deleted item " + gone.name + (gone.counted != null ? " (it had been counted as " + fmt(gone.counted) + ")" : ""));
+  audit.items = audit.items.filter(function (i) { return i.id !== btn.getAttribute("data-del"); });
+  save(); drawAll();
+});
+$("deleteAuditBtn").addEventListener("click", function () {
+  var warning = "Delete the audit for " + audit.store + "?\n\n" +
+    "This permanently removes the audit, all its items, counts and change history from this device. It can’t be undone." +
+    (audit.signedOff ? "\n\nThis audit has been SIGNED OFF." : "") +
+    "\n\nBackup files you downloaded earlier are not affected.";
+  askConfirm(warning, "Delete audit", function () {
+    audits = audits.filter(function (a) { return a !== audit; });
+    save();
+    $("backBtn").click();
+    toast("Audit deleted");
+  });
+});
+
+// ---------- History tab ----------
+// Every count change (kept on each item) plus the audit events, newest first.
+function historyEntries() {
+  var out = [];
+  audit.items.forEach(function (i) {
+    (i.log || []).forEach(function (l) {
+      var change = (l.to == null ? 0 : l.to) - (l.from == null ? 0 : l.from);
+      var what = l.to == null ? "Count cleared (was " + fmt(l.from) + ")"
+        : l.from == null ? "Counted " + fmt(l.to)
+        : "Changed from " + fmt(l.from) + " to " + fmt(l.to) + " (" + (change > 0 ? "+" : "") + fmt(change) + ")";
+      if (l.recount) what = "Recount: " + (l.from === l.to ? "confirmed " + fmt(l.to) : "changed from " + fmt(l.from) + " to " + fmt(l.to));
+      if (l.field === "damaged") what = "Damaged: " + what.replace(/^Counted/, "recorded");
+      out.push({ at: l.at, item: i.name, code: i.code || i.barcode || "", text: what, note: l.note ? "Entered as " + l.note : (l.tap ? "Entered with the + and − buttons" : "") });
+    });
+  });
+  (audit.events || []).forEach(function (e) {
+    out.push({ at: e.at, item: "", code: "", text: e.text, note: "" });
+  });
+  out.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  return out;
+}
+function filteredHistory() {
+  var q = $("histSearch").value.trim().toLowerCase();
+  return historyEntries().filter(function (e) {
+    return !q || (e.item + " " + e.code + " " + e.text + " " + e.note).toLowerCase().indexOf(q) >= 0 || (q && codeHasPart({ barcode: e.code, code: e.code }, q));
+  });
+}
+function drawHistory() {
+  var list = filteredHistory(), html = "";
+  list.slice(0, 300).forEach(function (e) {
+    html += '<div class="item" style="flex-direction:column;gap:2px">' +
+      '<div class="name">' + esc(e.item || e.text) + '</div>' +
+      (e.item ? '<div>' + esc(e.text) + '</div>' : '') +
+      (e.note ? '<div class="meta">' + esc(e.note) + '</div>' : '') +
+      '<div class="meta">' + esc(nice(e.at)) + (e.code ? ', code ' + esc(e.code) : '') + '</div></div>';
+  });
+  if (list.length > 300) html += '<p class="meta">Showing the latest 300 of ' + list.length + '. Download the CSV for all of them.</p>';
+  $("histList").innerHTML = html || '<div class="empty">No changes recorded' + ($("histSearch").value ? " for that filter" : " yet") + '.</div>';
+}
+$("histSearch").addEventListener("input", drawHistory);
+$("histCsvBtn").addEventListener("click", function () {
+  var rows = [["Time", "Item", "Code", "What happened", "Entered as"]];
+  filteredHistory().forEach(function (e) { rows.push([nice(e.at), e.item, e.code, e.text, e.note]); });
+  var csv = rows.map(function (r) {
+    return r.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(",");
+  }).join("\n");
+  download((audit.store + " history " + audit.date).replace(/[^\w]+/g, "-") + ".csv", csv, "text/csv");
+});
+
+$("cutoffAt").addEventListener("change", function () {
+  audit.cutoffAt = this.value; logEvent("Cut-off time set to " + (this.value ? nice(this.value) : "nothing")); save();
+});
+$("cutoffNote").addEventListener("change", function () {
+  audit.cutoffNote = this.value.trim(); logEvent("Cut-off note updated"); save();
+});
+
+// ---------- Report tab ----------
+function setBasis(basis) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  audit.basis = basis;
+  save();
+  drawAll();
+}
+$("basisTotal").addEventListener("click", function () { setBasis("total"); });
+$("basisGood").addEventListener("click", function () { setBasis("good"); });
+
+// variance cards plus notes for one group of items
+function reasonControls(i) {
+  var off = isLocked() ? " disabled" : "";
+  var opts = '<option value="">Reason: none yet</option>' + REASONS.map(function (r) {
+    return '<option' + (i.reason === r ? " selected" : "") + '>' + r + '</option>';
+  }).join("");
+  return '<select class="reasonsel" data-reason="' + i.id + '"' + off + '>' + opts + '</select>' +
+    '<input class="reasonnote" data-rnote="' + i.id + '" placeholder="Note (optional)" value="' + esc(i.reasonNote || "") + '"' + off + '>';
+}
+function attentionHtml() {
+  var out = "";
+  var recount = audit.items.filter(needsRecount);
+  if (recount.length) {
+    out += '<p class="meta" style="color:var(--short)"><strong>' + recount.length + ' item' + (recount.length > 1 ? "s are" : " is") + ' outside the ' + fmt(settings.tolerance) + '% tolerance and not recounted:</strong> ' +
+      recount.slice(0, 10).map(function (i) { return esc(i.name); }).join(", ") + (recount.length > 10 ? " and more" : "") + '. Use the Recount filter on the Count tab.</p>';
+  }
+  var unexplained = audit.items.filter(function (i) { return diffOf(i) && !i.reason; }).length;
+  if (unexplained) out += '<p class="meta" style="color:var(--over)">' + unexplained + ' variance' + (unexplained > 1 ? "s have" : " has") + ' no reason yet.</p>';
+  return out;
+}
+function zoneSummaryHtml() {
+  var rows = "";
+  ZONES.concat([""]).forEach(function (z) {
+    var list = audit.items.filter(function (i) { return (i.zone || "") === z; });
+    if (!list.length) return;
+    var done = list.filter(function (i) { return i.counted != null; }).length;
+    var marked = z && audit.zonesDone && audit.zonesDone[z];
+    rows += '<div class="meta">' + (z || "No zone") + ': ' + done + ' of ' + list.length + ' counted' + (marked ? ". Complete" : "") + '</div>';
+  });
+  return rows ? "<h2>Zones</h2>" + rows : "";
+}
+function sectionHtml(list) {
+  var counted = list.filter(function (i) { return i.counted != null; });
+  var differ = counted.filter(function (i) { return diffOf(i); });
+  differ.sort(function (a, b) { return Math.abs(diffOf(b)) - Math.abs(diffOf(a)); });
+  var html = "";
+  if (!counted.length) html += '<div class="empty">Nothing counted yet.</div>';
+  else if (!differ.length) html += '<div class="empty">No variances.</div>';
+  differ.forEach(function (i) {
+    var d = diffOf(i);
+    html += '<div class="item ' + (d > 0 ? "more" : "less") + '"><div class="info">' +
+      '<div class="name">' + esc(i.name) + '</div><div class="meta">' + esc(codesOf(i)) +
+      '. Expected ' + fmt(i.expected) + ', ' + (audit.basis === "good" ? "good " : "total ") + fmt(haveOf(i)) +
+      (i.damaged > 0 ? ' (good ' + fmt(i.counted) + ', damaged ' + fmt(i.damaged) + ')' : '') + ', changed ' + (i.log || []).length + ' times' + (i.recounted ? '. Recounted' : '') + '</div>' + reasonControls(i) + '</div>' +
+      '<strong style="font-size:22px">' + (d > 0 ? "+" : "") + fmt(d) + '</strong></div>';
+  });
+  var noExpected = counted.filter(function (i) { return i.expected == null; }).length;
+  if (noExpected) html += '<p class="meta">' + noExpected + ' counted item' + (noExpected > 1 ? "s have" : " has") + ' no expected figure to compare.</p>';
+  var left = list.length - counted.length;
+  if (left) html += '<p class="meta">' + left + ' item' + (left > 1 ? "s" : "") + ' not counted.</p>';
+  return html;
+}
+
+function drawReport() {
+  var counted = audit.items.filter(function (i) { return i.counted != null; });
+  var differ = counted.filter(function (i) { return diffOf(i); });
+  $("sCounted").textContent = counted.length;
+  $("sMatch").textContent = counted.length - differ.length;
+  $("sDiff").textContent = differ.length;
+  var goodUnits = 0, badUnits = 0;
+  audit.items.forEach(function (i) { goodUnits += i.counted || 0; badUnits += i.damaged || 0; });
+  $("uGood").textContent = fmt(goodUnits);
+  $("uBad").textContent = fmt(badUnits);
+  $("uTotal").textContent = fmt(goodUnits + badUnits);
+  $("basisTotal").classList.toggle("active", audit.basis !== "good");
+  $("basisGood").classList.toggle("active", audit.basis === "good");
+
+  var owned = audit.items.filter(function (i) { return i.type !== "consignment"; });
+  var dupCount = Object.keys(duplicateIds()).length;
+  var html = dupCount ? '<p class="meta" style="color:var(--over)">' + dupCount + ' items may be duplicates. Check them on the Count tab with the Duplicates filter.</p>' : "";
+  html += attentionHtml() + zoneSummaryHtml();
+  var hurtItems = audit.items.filter(function (i) { return i.damaged > 0; });
+  if (hurtItems.length) {
+    var hurtUnits = hurtItems.reduce(function (sum, i) { return sum + i.damaged; }, 0);
+    html += "<h2>Damaged stock</h2>" +
+      '<p class="meta">' + hurtItems.length + " item" + (hurtItems.length > 1 ? "s" : "") + ", " + fmt(hurtUnits) + " units. Variances below compare the good count to the expected figure.</p>";
+    hurtItems.forEach(function (i) {
+      html += '<div class="item more"><div class="info"><div class="name">' + esc(i.name) + '</div>' +
+        '<div class="meta">' + esc(codesOf(i)) + (i.type === "consignment" ? ". Consignment: " + esc(i.supplier || "no supplier") : "") + '</div></div>' +
+        '<strong style="font-size:22px">' + fmt(i.damaged) + '</strong></div>';
+    });
+  }
+  html += "<h2>Store stock</h2>" + sectionHtml(owned);
+
+  // consignment stock is grouped by supplier, because it belongs to them
+  var suppliers = {};
+  audit.items.filter(function (i) { return i.type === "consignment"; }).forEach(function (i) {
+    var name = i.supplier || "No supplier set";
+    suppliers[name] = suppliers[name] || [];
+    suppliers[name].push(i);
+  });
+  Object.keys(suppliers).sort().forEach(function (name) {
+    var list = suppliers[name];
+    var units = list.reduce(function (sum, i) { return sum + (i.counted || 0); }, 0);
+    var hurt = list.reduce(function (sum, i) { return sum + (i.damaged || 0); }, 0);
+    html += '<h2 style="margin-top:20px">Consignment: ' + esc(name) + '</h2>' +
+      '<p class="meta">' + list.length + ' items, ' + fmt(units + hurt) + ' units: ' + fmt(units) + ' good, ' + fmt(hurt) + ' damaged</p>' + sectionHtml(list) +
+      '<button class="button plain" data-supplier="' + esc(name) + '">Download ' + esc(name) + ' (CSV)</button>';
+  });
+  $("reportList").innerHTML = html;
+  $("repHead").innerHTML = '<div class="name" style="font-size:18px">' + esc(settings.businessName) + '</div>' +
+    '<div class="meta">Stock audit: ' + esc(audit.store) + ', ' + esc(audit.date) + ', auditor ' + esc(audit.auditor || "not set") + '</div>' +
+    (audit.cutoffAt ? '<div class="meta">Expected quantities as at ' + esc(nice(audit.cutoffAt)) + '</div>' : '<div class="meta" style="color:var(--over)">Cut-off time not recorded (Items tab)</div>') +
+    (audit.cutoffNote ? '<div class="meta">Cut-off note: ' + esc(audit.cutoffNote) + '</div>' : '') +
+    '<div class="meta">Recount tolerance: ' + fmt(settings.tolerance) + '%</div>';
+
+  $("signedBox").innerHTML = isLocked()
+    ? '<div class="locked">Signed off by ' + esc(audit.auditor || "auditor") + (audit.manager ? ", accepted by manager " + esc(audit.manager) : "") + ' on ' + nice(audit.signedOff) + '. Counts are locked.</div>' : "";
+  $("signBtn").classList.toggle("hidden", !!isLocked());
+}
+
+$("signBtn").addEventListener("click", function () {
+  var open = [];
+  var recount = audit.items.filter(needsRecount).length;
+  var unexplained = audit.items.filter(function (i) { return diffOf(i) && !i.reason; }).length;
+  var notCounted = audit.items.filter(function (i) { return i.counted == null; }).length;
+  if (recount) open.push(recount + " item(s) outside tolerance not recounted");
+  if (unexplained) open.push(unexplained + " variance(s) without a reason");
+  if (notCounted) open.push(notCounted + " item(s) not counted");
+  var text = "The store manager must accept these counts. They can’t be changed afterwards." +
+    (open.length ? "\n\nStill open:\n" + open.join("\n") : "") +
+    "\n\nType the manager’s full name to sign off.";
+  askText(text, "Manager’s full name", "Sign off", function (name) {
+    audit.signedOff = nowIso();
+    audit.manager = name;
+    logEvent("Audit signed off. Accepted by manager " + name + (open.length ? ". Open at sign-off: " + open.join("; ") : ""));
+    save(); drawAll();
+    askConfirm("The audit is signed off. Download a backup now?", "Download backup", downloadBackup);
+  });
+});
+
+function exportCsv(items, label) {
+  var rows = [["Name", "Barcode", "Product code", "Type", "Supplier", "Expected", "Good", "Damaged", "Total", "Difference", "Reason", "Reason note", "Zone", "Recounted", "Times changed", "Last counted"]];
+  items.forEach(function (i) {
+    var last = i.log && i.log.length ? nice(i.log[i.log.length - 1].at) : "";
+    rows.push([i.name, i.barcode, i.code, i.type === "consignment" ? "Consignment" : "Store stock",
+               i.supplier, i.expected, i.counted, i.damaged, i.counted == null && i.damaged == null ? "" : totalOf(i), diffOf(i), i.reason, i.reasonNote, i.zone, i.recounted ? "Yes" : "", (i.log || []).length, last]);
+  });
+  var csv = rows.map(function (r) {
+    return r.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(",");
+  }).join("\n");
+  download((audit.store + " " + label + " " + audit.date).replace(/[^\w]+/g, "-") + ".csv", csv, "text/csv");
+}
+$("csvBtn").addEventListener("click", function () { exportCsv(audit.items, "all"); });
+$("reportList").addEventListener("change", function (e) {
+  var item;
+  if (e.target.hasAttribute("data-reason")) {
+    item = findItem(e.target.getAttribute("data-reason"));
+    item.reason = e.target.value;
+    logEvent("Reason for " + item.name + ": " + (item.reason || "cleared"));
+    save(); drawReport();
+  } else if (e.target.hasAttribute("data-rnote")) {
+    item = findItem(e.target.getAttribute("data-rnote"));
+    item.reasonNote = e.target.value.trim();
+    save();
+  }
+});
+$("reportList").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-supplier]");
+  if (!btn) return;
+  var name = btn.getAttribute("data-supplier");
+  exportCsv(audit.items.filter(function (i) {
+    return i.type === "consignment" && (i.supplier || "No supplier set") === name;
+  }), name);
+});
+$("printBtn").addEventListener("click", function () { window.print(); });
+
+// ---------- Tabs ----------
+function showTab(name) {
+  tab = name;
+  var del = $("deleteAuditBtn");
+  if (name === "items") {
+    $("tab-items").insertBefore(del, $("tab-items").firstChild);
+    del.style.marginTop = "14px";
+  } else {
+    $("auditView").appendChild(del);
+    del.style.marginTop = "28px";
+  }
+  ["count", "items", "report", "history"].forEach(function (t) {
+    $("tab-" + t).classList.toggle("hidden", t !== name);
+  });
+  document.querySelectorAll(".tabs button").forEach(function (b) {
+    b.classList.toggle("active", b.getAttribute("data-tab") === name);
+  });
+  drawAll();
+  window.scrollTo(0, 0);
+}
+$("tabs").addEventListener("click", function (e) {
+  var b = e.target.closest("button");
+  if (b) showTab(b.getAttribute("data-tab"));
+});
+
+function drawAll() {
+  drawHeader();
+  if (tab === "count") drawCount();
+  if (tab === "items") drawManage();
+  if (tab === "report") drawReport();
+  if (tab === "history") drawHistory();
+}
+
+// ================= START =================
+$("verNote").textContent = "App version " + VERSION;
+loadSettings();
+load();
+fillZoneSelects();
+drawSettings();
+drawHome();
+if (settings.pass) showLock();
+</script>
+</body>
+</html>
