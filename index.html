@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Store Audit</title>
+<title>Volschenk Stocktake Services</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 /* ===== 1. COLOURS (change these to restyle the whole app) ===== */
@@ -27,6 +27,39 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 syst
 #scanMsg { min-height: 24px; font-weight: 600; }
 .zonesel { width: auto; margin-top: 6px; padding: 6px; font-size: 13px; }
 .reasonsel, .reasonnote { margin-top: 6px; padding: 8px; font-size: 14px; }
+.sigprev { background: #fff; border-radius: 8px; height: 56px; margin: 8px 6px 0; }
+.printdoc { display: none; }
+@media print {
+  :root { color-scheme: light; }
+  @page { size: A4 landscape; margin: 12mm; }
+  body { background: #fff !important; color: #111 !important; }
+  body > *:not(#printDoc) { display: none !important; }
+  #printDoc { display: block !important; font: 9.5pt/1.35 Arial, Helvetica, sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #printDoc h2 { font-size: 12pt; margin: 14pt 0 5pt; color: #0E7C7B; border-bottom: 1.5pt solid #0E7C7B; padding-bottom: 2pt; break-after: avoid; }
+  #printDoc h3 { font-size: 10.5pt; margin: 10pt 0 4pt; break-after: avoid; }
+  #printDoc .phead { border-bottom: 3pt solid #0E7C7B; padding-bottom: 6pt; margin-bottom: 8pt; }
+  #printDoc .pbiz { font-size: 20pt; font-weight: 700; color: #0E7C7B; }
+  #printDoc .ptag { font-size: 10pt; color: #555; }
+  #printDoc .ptitle { font-size: 15pt; margin: 6pt 0; }
+  #printDoc table { width: 100%; border-collapse: collapse; margin-bottom: 6pt; }
+  #printDoc th { background: #0E7C7B; color: #fff; padding: 4pt 5pt; text-align: left; font-size: 8.5pt; }
+  #printDoc td { padding: 3pt 5pt; border-bottom: 0.5pt solid #bbb; vertical-align: top; font-size: 8.5pt; }
+  #printDoc td.n, #printDoc th.n { text-align: center; }
+  #printDoc thead { display: table-header-group; }
+  #printDoc tr { break-inside: avoid; }
+  #printDoc .pkv td:first-child { width: 30%; font-weight: 700; background: #eef3f3; }
+  #printDoc .neg { color: #C0392B; font-weight: 700; }
+  #printDoc .pos { color: #B7791F; font-weight: 700; }
+  #printDoc .pdraft { color: #C0392B; font-weight: 700; font-size: 11pt; margin: 4pt 0; }
+  #printDoc .pnote { font-size: 8.5pt; color: #444; margin: 3pt 0; }
+  #printDoc .psignwrap { break-inside: avoid; }
+  #printDoc .psign { display: flex; gap: 30pt; margin-top: 14pt; break-inside: avoid; }
+  #printDoc .pbox { flex: 1; }
+  #printDoc .sigimg { height: 62pt; }
+  #printDoc .sigimg img { height: 60pt; display: block; }
+  #printDoc .sigline { border-top: 1pt solid #000; margin: 2pt 0 4pt; }
+  #printDoc .pfoot { position: fixed; bottom: 0; left: 0; right: 0; font-size: 8pt; color: #666; text-align: center; }
+}
 .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, 0.65); }
 .modal-box { max-height: 80vh; overflow-y: auto; width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; white-space: pre-line; text-align: center; }
 h1 { margin: 16px 0 4px; font-size: 26px; }
@@ -113,6 +146,9 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
   <div class="box">
     <h2>Settings</h2>
     <input id="setBusiness" placeholder="Business name">
+    <input id="setTagline" placeholder="Tagline" style="margin-top:8px">
+    <input id="setName" placeholder="Your full name" style="margin-top:8px">
+    <input id="setTitle" placeholder="Your title" style="margin-top:8px">
     <input id="setTolerance" type="number" step="any" min="0" placeholder="Recount tolerance %" style="margin-top:8px">
     <p class="meta">An item is flagged for a recount when its count differs from the expected quantity by more than this percentage.</p>
     <button class="button plain" id="passBtn">Set passcode</button>
@@ -219,7 +255,9 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
     <div id="signedBox"></div>
     <button class="button" id="signBtn">Sign off and lock audit</button>
     <button class="button plain" id="csvBtn">Download results (Excel)</button>
-    <button class="button plain" id="printBtn">Print or save as PDF</button>
+    <button class="button" id="printBtn">PDF report</button>
+    <button class="button plain" id="printFullBtn">PDF report with full count list</button>
+    <p class="meta">Your phone’s print screen opens. Choose “Save as PDF” as the printer, then tap the PDF button.</p>
   </section>
 
   <button class="button danger" id="deleteAuditBtn" style="margin-top:28px">Delete this audit</button>
@@ -240,6 +278,17 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
   </div>
 </div>
 <input type="file" id="scanPhoto" accept="image/*" capture="environment" class="hidden">
+
+<div class="modal hidden" id="sigBox">
+  <div class="modal-box">
+    <p id="sigTitle"></p>
+    <canvas id="sigCanvas" style="width:100%;height:190px;background:#fff;border-radius:10px;touch-action:none;display:block"></canvas>
+    <button class="button plain" id="sigClear">Clear</button>
+    <button class="button plain hidden" id="sigSaved">Use my saved signature</button>
+    <button class="button" id="sigDone">Done</button>
+    <button class="button plain" id="sigCancel">Cancel</button>
+  </div>
+</div>
 
 <div class="modal hidden" id="promptBox">
   <div class="modal-box">
@@ -283,21 +332,25 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
 
 <div id="toast"></div>
 
+<div class="printdoc" id="printDoc"></div>
+
 <script>
 // ================= DATA =================
 // audits = a list of audits. Each audit has its own list of items.
 // item = { id, name, barcode, code, expected, type, supplier, counted, log: [ {at, from, to} ] }
-var VERSION = "1.5 (19 Dec 2026)";
+var VERSION = "1.7 (21 Dec 2026)";
 var KEY = "store-audit-data";
 var SKEY = "store-audit-settings";
 var ZONES = ["Paint", "Hardware", "Bulk", "Yard", "Plumbing", "Electrical"];
 var REASONS = ["Damaged stock", "Outstanding invoice", "Delivery", "To collect"];
-var settings = { businessName: "Volschenk Stock Audits", tolerance: 5, lastBackup: null, lastChange: null, pass: null };
+var settings = { businessName: "Volschenk Stocktake Services", tolerance: 5, lastBackup: null, lastChange: null, pass: null,
+  tagline: "Independent Stock and Inventory Verification", auditorName: "Marinus Evert Volschenk", title: "Inventory Verification Specialist", signature: null };
 var zoneFilter = "";
 function loadSettings() {
   try {
     var saved = JSON.parse(localStorage.getItem(SKEY));
     if (saved) Object.keys(saved).forEach(function (k) { settings[k] = saved[k]; });
+    if (settings.businessName === "Volschenk Stock Audits") settings.businessName = "Volschenk Stocktake Services";
   } catch (e) {}
 }
 function saveSettings() {
@@ -534,16 +587,76 @@ $("backBtn").addEventListener("click", function () {
   drawHome();
 });
 
+// Signature pad: draw with a finger or a mouse. Returns a PNG picture of the signature.
+var sigCtx = null, sigInk = false, sigDrawing = false, sigCallback = null;
+function sigPoint(e) {
+  var r = $("sigCanvas").getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function sigClear() {
+  var c = $("sigCanvas");
+  sigCtx.save(); sigCtx.setTransform(1, 0, 0, 1, 0, 0); sigCtx.clearRect(0, 0, c.width, c.height); sigCtx.restore();
+  sigInk = false;
+}
+function askSignature(title, onDone, saved) {
+  $("sigTitle").textContent = title;
+  $("sigBox").classList.remove("hidden");
+  var c = $("sigCanvas"), dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  sigCtx = c.getContext("2d");
+  sigCtx.scale(dpr, dpr);
+  sigCtx.lineWidth = 2.6; sigCtx.lineCap = "round"; sigCtx.lineJoin = "round"; sigCtx.strokeStyle = "#111";
+  sigInk = false;
+  sigCallback = onDone;
+  $("sigSaved").classList.toggle("hidden", !saved);
+  $("sigSaved").onclick = function () { $("sigBox").classList.add("hidden"); onDone(saved); };
+}
+$("sigCanvas").addEventListener("pointerdown", function (e) {
+  sigDrawing = true;
+  try { this.setPointerCapture(e.pointerId); } catch (err) {}
+  var p = sigPoint(e);
+  sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y); sigCtx.lineTo(p.x + 0.1, p.y + 0.1); sigCtx.stroke();
+  sigInk = true;
+  e.preventDefault();
+});
+$("sigCanvas").addEventListener("pointermove", function (e) {
+  if (!sigDrawing) return;
+  var p = sigPoint(e);
+  sigCtx.lineTo(p.x, p.y); sigCtx.stroke();
+  e.preventDefault();
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) {
+  $("sigCanvas").addEventListener(ev, function () { sigDrawing = false; });
+});
+$("sigClear").addEventListener("click", sigClear);
+$("sigCancel").addEventListener("click", function () { $("sigBox").classList.add("hidden"); });
+$("sigDone").addEventListener("click", function () {
+  if (!sigInk) { toast("Please sign first"); return; }
+  var data = $("sigCanvas").toDataURL("image/png");
+  $("sigBox").classList.add("hidden");
+  sigCallback(data);
+});
+function sigImg(src) {
+  return src && /^data:image\/png;base64,/.test(src) ? '<img class="sigprev" src="' + src + '">' : "";
+}
+
 // Settings and passcode
 function drawSettings() {
   $("setBusiness").value = settings.businessName;
   $("setTolerance").value = settings.tolerance;
+  $("setTagline").value = settings.tagline;
+  $("setName").value = settings.auditorName;
+  $("setTitle").value = settings.title;
   $("passBtn").textContent = settings.pass ? "Change passcode" : "Set passcode";
   $("passRemoveBtn").classList.toggle("hidden", !settings.pass);
 }
 $("setBusiness").addEventListener("change", function () {
   settings.businessName = this.value.trim() || "Stock Audit";
   saveSettings(); drawHome(); toast("Business name saved");
+});
+["setTagline:tagline", "setName:auditorName", "setTitle:title"].forEach(function (pair) {
+  var id = pair.split(":")[0], key = pair.split(":")[1];
+  $(id).addEventListener("change", function () { settings[key] = this.value.trim(); saveSettings(); toast("Saved"); });
 });
 $("setTolerance").addEventListener("change", function () {
   var n = toNum(this.value);
@@ -1343,7 +1456,7 @@ function drawReport() {
     '<div class="meta">Recount tolerance: ' + fmt(settings.tolerance) + '%</div>';
 
   $("signedBox").innerHTML = isLocked()
-    ? '<div class="locked">Signed off by ' + esc(audit.auditor || "auditor") + (audit.manager ? ", accepted by manager " + esc(audit.manager) : "") + ' on ' + nice(audit.signedOff) + '. Counts are locked.</div>' : "";
+    ? '<div class="locked">Signed off by ' + esc(audit.auditor || "auditor") + (audit.manager ? ", accepted by manager " + esc(audit.manager) : "") + ' on ' + nice(audit.signedOff) + '. Counts are locked.</div><div style="text-align:center">' + sigImg(audit.auditorSig) + sigImg(audit.managerSig) + '</div>' : "";
   $("signBtn").classList.toggle("hidden", !!isLocked());
 }
 
@@ -1358,12 +1471,25 @@ $("signBtn").addEventListener("click", function () {
   var text = "The store manager must accept these counts. They can’t be changed afterwards." +
     (open.length ? "\n\nStill open:\n" + open.join("\n") : "") +
     "\n\nType the manager’s full name to sign off.";
-  askText(text, "Manager’s full name", "Sign off", function (name) {
-    audit.signedOff = nowIso();
-    audit.manager = name;
-    logEvent("Audit signed off. Accepted by manager " + name + (open.length ? ". Open at sign-off: " + open.join("; ") : ""));
-    save(); drawAll();
-    askConfirm("The audit is signed off. Download a backup now?", "Download backup", downloadBackup);
+  askText(text, "Manager’s full name", "Next: manager signs", function (name) {
+    askSignature("Manager: " + name + "\n\nSign below to accept these counts.", function (managerSig) {
+      askSignature((settings.auditorName || "Auditor") + "\n\nSign below as the person who verified the stock.", function (mySig) {
+        settings.signature = mySig;
+        saveSettings();
+        audit.signedOff = nowIso();
+        audit.manager = name;
+        audit.managerSig = managerSig;
+        audit.auditorSig = mySig;
+        audit.auditorName = settings.auditorName;
+        audit.auditorTitle = settings.title;
+        logEvent("Audit signed off. Accepted by manager " + name + (open.length ? ". Open at sign-off: " + open.join("; ") : ""));
+        save(); drawAll();
+        askConfirm("The audit is signed off. Create the PDF report now?", "Create PDF report", function () {
+          printReport(false);
+          setTimeout(function () { askConfirm("Download a backup too?", "Download backup", downloadBackup); }, 1500);
+        });
+      }, settings.signature);
+    }, null);
   });
 });
 
@@ -1539,7 +1665,123 @@ $("reportList").addEventListener("click", function (e) {
     return i.type === "consignment" && (i.supplier || "No supplier set") === name;
   }), name);
 });
-$("printBtn").addEventListener("click", function () { window.print(); });
+// ---------- PDF report: a print-ready page. "Save as PDF" in the print screen makes the file. ----------
+function pn(n) { return n == null ? "" : Math.round(n * 100) / 100; }
+function diffCell(d) {
+  return d == null ? "" : { t: (d > 0 ? "+" : "") + pn(d), cls: d < 0 ? "neg" : d > 0 ? "pos" : "" };
+}
+function pctText(i) {
+  var d = diffOf(i);
+  if (d == null || !i.expected) return "";
+  return (Math.round(d / Math.abs(i.expected) * 1000) / 10) + "%";
+}
+function rptTable(heads, rows, numCols) {
+  numCols = numCols || [];
+  var head = heads.map(function (t, c) { return "<th" + (numCols.indexOf(c) >= 0 ? ' class="n"' : "") + ">" + esc(t) + "</th>"; }).join("");
+  var body = rows.map(function (r) {
+    return "<tr>" + r.map(function (cell, c) {
+      var cls = numCols.indexOf(c) >= 0 ? "n" : "", val = cell;
+      if (cell && typeof cell === "object") { val = cell.t; cls = (cls + " " + (cell.cls || "")).trim(); }
+      return '<td class="' + cls + '">' + esc(val == null ? "" : val) + "</td>";
+    }).join("") + "</tr>";
+  }).join("");
+  return "<table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
+}
+function kvTable(rows) {
+  return '<table class="pkv"><tbody>' + rows.map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
+}
+function sigBlock(role, name, title, img, date) {
+  var ok = img && /^data:image\/png;base64,/.test(img);
+  return '<div class="pbox"><div class="sigimg">' + (ok ? '<img src="' + img + '">' : "") + '</div><div class="sigline"></div>' +
+    "<div><strong>" + esc(role) + "</strong></div><div>" + esc(name || "") + "</div>" + (title ? "<div>" + esc(title) + "</div>" : "") +
+    "<div>Date: " + esc(date ? nice(date) : "") + "</div></div>";
+}
+function buildReportHtml(full) {
+  var items = audit.items, who = settings.auditorName || audit.auditor || "";
+  var counted = items.filter(function (i) { return i.counted != null; });
+  var variances = items.filter(function (i) { return diffOf(i); }).sort(function (x, y) { return Math.abs(diffOf(y)) - Math.abs(diffOf(x)); });
+  var good = 0, bad = 0;
+  items.forEach(function (i) { good += i.counted || 0; bad += i.damaged || 0; });
+  var basis = audit.basis === "good" ? "Good stock only" : "Total stock (good + damaged)";
+  var html = '<div class="pfoot">' + esc(settings.businessName) + " | " + esc(audit.store) + " | Generated " + esc(nice(nowIso())) + "</div>" +
+    '<div class="phead"><div class="pbiz">' + esc(settings.businessName) + '</div><div class="ptag">' + esc(settings.tagline) + "</div></div>" +
+    '<div class="ptitle"><strong>Stock Verification Report</strong></div>' +
+    (audit.signedOff ? "" : '<div class="pdraft">DRAFT: this audit has not been signed off</div>');
+
+  html += kvTable([
+    ["Store", audit.store], ["Audit date", audit.date],
+    ["Verified by", who + (settings.title ? ", " + settings.title : "")],
+    ["Expected quantities as at", audit.cutoffAt ? nice(audit.cutoffAt) : "Not recorded"],
+    ["Cut-off note", audit.cutoffNote || "None recorded"],
+    ["Recount tolerance", fmt(settings.tolerance) + "%"], ["Variance compares", basis],
+    ["Status", audit.signedOff ? "Signed off " + nice(audit.signedOff) + (audit.manager ? ", accepted by " + audit.manager : "") : "In progress"]
+  ]);
+
+  html += "<h2>Summary</h2>" + kvTable([
+    ["Items in audit", items.length], ["Items counted", counted.length], ["Items not counted", items.length - counted.length],
+    ["Items with a variance", variances.length],
+    ["Outside tolerance, not recounted", items.filter(needsRecount).length],
+    ["Variances without a reason", variances.filter(function (i) { return !i.reason; }).length],
+    ["Good units counted", pn(good)], ["Damaged units", pn(bad)], ["Total units", pn(good + bad)]
+  ]);
+
+  var vRows = variances.map(function (i) {
+    return [i.name, [i.code, i.barcode].filter(Boolean).join(" / "), i.zone || "", pn(i.expected), pn(i.counted), pn(i.damaged || 0), totalOf(i),
+            diffCell(diffOf(i)), pctText(i), i.reason || "", [i.reasonNote, i.recounted ? "Recounted" : ""].filter(Boolean).join(". ")];
+  });
+  html += "<h2>Variances</h2>" + (vRows.length
+    ? rptTable(["Item", "Code", "Zone", "Expected", "Good", "Damaged", "Total", "Difference", "%", "Reason", "Note"], vRows, [3, 4, 5, 6, 7, 8])
+    : '<p class="pnote">No variances.</p>');
+
+  var hurt = items.filter(function (i) { return i.damaged > 0; });
+  if (hurt.length) {
+    html += "<h2>Damaged stock</h2>" + rptTable(["Item", "Code", "Zone", "Damaged units", "Stock type"], hurt.map(function (i) {
+      return [i.name, [i.code, i.barcode].filter(Boolean).join(" / "), i.zone || "", pn(i.damaged), i.type === "consignment" ? "Consignment: " + (i.supplier || "no supplier") : "Store stock"];
+    }), [3]);
+  }
+
+  var suppliers = {};
+  items.filter(function (i) { return i.type === "consignment"; }).forEach(function (i) {
+    var n = i.supplier || "No supplier set";
+    (suppliers[n] = suppliers[n] || []).push(i);
+  });
+  var names = Object.keys(suppliers).sort();
+  if (names.length) {
+    html += "<h2>Consignment stock</h2>";
+    names.forEach(function (n) {
+      html += "<h3>" + esc(n) + "</h3>" + rptTable(["Item", "Code", "Expected", "Good", "Damaged", "Total", "Difference", "Reason"], suppliers[n].map(function (i) {
+        return [i.name, [i.code, i.barcode].filter(Boolean).join(" / "), pn(i.expected), pn(i.counted), pn(i.damaged || 0), i.counted == null && i.damaged == null ? "" : totalOf(i), diffCell(diffOf(i)), i.reason || ""];
+      }), [2, 3, 4, 5, 6]);
+    });
+  }
+
+  var zRows = [];
+  ZONES.concat([""]).forEach(function (z) {
+    var list = items.filter(function (i) { return (i.zone || "") === z; });
+    if (!list.length) return;
+    zRows.push([z || "No zone", list.length, list.filter(function (i) { return i.counted != null; }).length, z && audit.zonesDone && audit.zonesDone[z] ? "Complete" : "In progress"]);
+  });
+  if (zRows.length) html += "<h2>Zones</h2>" + rptTable(["Zone", "Items", "Counted", "Status"], zRows, [1, 2]);
+
+  html += '<div class="psignwrap"><h2>Sign-off</h2><p class="pnote">Signed to confirm the counts recorded in this report.</p><div class="psign">' +
+    sigBlock("Verified by", audit.auditorName || who, audit.auditorTitle || settings.title, audit.auditorSig, audit.signedOff) +
+    sigBlock("Accepted by (store manager)", audit.manager, "", audit.managerSig, audit.signedOff) + "</div></div>";
+
+  if (full) {
+    html += '<div style="break-before:page"></div><h2>Full count list</h2>' + rptTable(["Item", "Barcode", "Code", "Zone", "Expected", "Good", "Damaged", "Total", "Difference"], items.map(function (i) {
+      return [i.name, i.barcode || "", i.code || "", i.zone || "", pn(i.expected), pn(i.counted), pn(i.damaged), i.counted == null && i.damaged == null ? "" : totalOf(i), diffCell(diffOf(i))];
+    }), [4, 5, 6, 7, 8]);
+  }
+  return html;
+}
+function printReport(full) {
+  if (!audit) return;
+  $("printDoc").innerHTML = buildReportHtml(full);
+  setTimeout(function () { window.print(); }, 150);
+}
+window.onafterprint = function () { $("printDoc").innerHTML = ""; };
+$("printBtn").addEventListener("click", function () { printReport(false); });
+$("printFullBtn").addEventListener("click", function () { printReport(true); });
 
 // ---------- Tabs ----------
 function showTab(name) {
