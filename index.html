@@ -225,6 +225,7 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
           <option value="consignment">Consignment stock</option>
         </select>
         <input id="addSupplier" class="wide" placeholder="Supplier (consignment only)">
+        <button class="button plain wide" id="addScanBtn" type="button">Scan the barcode with the camera</button>
         <select id="addZone" class="wide"></select>
       </div>
       <button class="button" id="addBtn">Add item</button>
@@ -278,7 +279,7 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
   </div>
   <div class="bar">
     <div id="scanMsg">Point the camera at a barcode</div>
-    <div class="filters" style="margin-bottom:0">
+    <div class="filters" id="scanModes" style="margin-bottom:0">
       <button class="filter active" id="modePick">Scan, then enter amount</button>
       <button class="filter" id="modeAdd">Add 1 per scan</button>
     </div>
@@ -296,6 +297,11 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
       <option value="code">This code is a product code</option>
     </select>
     <input id="niCode" placeholder="Code" style="margin-top:8px" autocomplete="off">
+    <div id="niAttach">
+      <p class="meta" style="margin-top:14px">Or attach this code to an item that is already in the audit:</p>
+      <input id="niFind" placeholder="Find by name or product code" autocomplete="off">
+      <div id="niResults"></div>
+    </div>
     <select id="niZone" style="margin-top:8px"></select>
     <button class="button" id="niSave">Add item</button>
     <button class="button plain" id="niCancel">Cancel</button>
@@ -361,7 +367,7 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
 // ================= DATA =================
 // audits = a list of audits. Each audit has its own list of items.
 // item = { id, name, barcode, code, expected, type, supplier, counted, log: [ {at, from, to} ] }
-var VERSION = "1.8 (22 Dec 2026)";
+var VERSION = "1.9 (22 Dec 2026)";
 var KEY = "store-audit-data";
 var SKEY = "store-audit-settings";
 var ZONES = ["Paint", "Hardware", "Bulk", "Yard", "Plumbing", "Electrical"];
@@ -962,6 +968,9 @@ function openNewItem(code, opts) {
   $("niCodeType").value = /^\d{8,}$/.test(String(code).trim()) ? "barcode" : "code";
   $("niZone").innerHTML = zoneOptions(zoneFilter && zoneFilter !== "__none" ? zoneFilter : "");
   $("niSave").textContent = niOpts.saveLabel || "Add item and count it";
+  $("niFind").value = "";
+  $("niResults").innerHTML = "";
+  $("niAttach").classList.toggle("hidden", !!niOpts.zeroCount);
   $("newItemBox").classList.remove("hidden");
   setTimeout(function () { $("niName").focus(); }, 50);
 }
@@ -984,6 +993,34 @@ $("niSave").addEventListener("click", function () {
   var after = niOpts.after;
   niOpts = {};
   if (after) after(item);
+});
+$("niFind").addEventListener("input", function () {
+  var q = this.value.trim().toLowerCase(), html = "";
+  if (q) {
+    audit.items.filter(function (i) { return (i.name + " " + i.code + " " + i.barcode).toLowerCase().indexOf(q) >= 0 || codeHasPart(i, q); })
+      .slice(0, 6).forEach(function (i) {
+        html += '<button class="button plain" data-attach="' + i.id + '" style="text-align:left;margin-top:6px">' + esc(i.name) + '<br><span class="meta">' + esc(codesOf(i) || "no codes yet") + '</span></button>';
+      });
+  }
+  $("niResults").innerHTML = html || (q ? '<p class="meta">No match.</p>' : "");
+});
+$("niResults").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-attach]");
+  if (!btn) return;
+  var item = findItem(btn.getAttribute("data-attach")), code = $("niCode").value.trim();
+  var field = $("niCodeType").value === "barcode" ? "barcode" : "code";
+  function attach() {
+    if (!attachCode(item, field, code)) return;
+    $("newItemBox").classList.add("hidden");
+    var after = niOpts.after;
+    niOpts = {};
+    if (after) after(item);
+  }
+  if (item[field] && item[field] !== code) {
+    askConfirm(item.name + " already has " + (field === "barcode" ? "barcode " : "product code ") + item[field] + ". Replace it with " + code + "?", "Replace", attach);
+  } else {
+    attach();
+  }
 });
 $("niCancel").addEventListener("click", function () { $("newItemBox").classList.add("hidden"); niOpts = {}; });
 
@@ -1032,7 +1069,34 @@ function beep(ok) {
 }
 function say(text) { $("scanMsg").textContent = text; toast(text); }
 
+// Scanning to fill in a code, instead of counting: the scanned code goes to scanCapture.
+var scanCapture = null, scanPrompt = "";
+function scanForCode(prompt, cb) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  scanCapture = cb;
+  scanPrompt = prompt;
+  startScanner();
+}
+// put a scanned barcode (or code) onto an item that is already in the audit
+function attachCode(item, field, code) {
+  var other = audit.items.filter(function (i) { return i !== item && matchesCode(i, code); })[0];
+  if (other) { toast("That code already belongs to " + other.name); return false; }
+  var old = item[field], label = field === "barcode" ? "Barcode" : "Product code";
+  item[field] = code;
+  logEvent(old && old !== code ? label + " for " + item.name + " changed from " + old + " to " + code : label + " added to " + item.name + ": " + code);
+  save();
+  drawAll();
+  return true;
+}
 function handleScan(code) {
+  if (scanCapture) {
+    var captured = scanCapture;
+    scanCapture = null;
+    stopScanner();
+    beep(true);
+    captured(code);
+    return;
+  }
   var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
   if (!item) {
     beep(false);
@@ -1091,7 +1155,8 @@ function startScanner() {
     return $("scanVideo").play();
   }).then(function () {
     $("scanner").classList.remove("hidden");
-    $("scanMsg").textContent = "Point the camera at a barcode";
+    $("scanMsg").textContent = scanCapture ? scanPrompt : "Point the camera at a barcode";
+    $("scanModes").classList.toggle("hidden", !!scanCapture);
     scanTimer = setInterval(scanLoop, 250);
   }).catch(function () {
     stopScanner();
@@ -1156,8 +1221,8 @@ $("scanPhoto").addEventListener("change", function () {
   }).catch(function () { toast("Couldn’t read that photo"); });
 });
 
-$("scanBtn").addEventListener("click", startScanner);
-$("scanClose").addEventListener("click", stopScanner);
+$("scanBtn").addEventListener("click", function () { scanCapture = null; startScanner(); });
+$("scanClose").addEventListener("click", function () { scanCapture = null; stopScanner(); });
 $("modeAdd").addEventListener("click", function () {
   scanMode = "add";
   $("modeAdd").classList.add("active"); $("modePick").classList.remove("active");
@@ -1331,6 +1396,9 @@ $("pasteBtn").addEventListener("click", function () {
   importLines($("pasteText").value);
   $("pasteText").value = "";
 });
+$("addScanBtn").addEventListener("click", function () {
+  scanForCode("Scan the barcode", function (code) { $("addBarcode").value = code; toast("Barcode filled in"); });
+});
 $("addBtn").addEventListener("click", function () {
   var name = $("addName").value.trim();
   if (!name) { toast("Enter an item name"); return; }
@@ -1350,6 +1418,7 @@ function drawManage() {
       (item.expected != null ? ". Expected " + item.expected : "") +
       (item.type === "consignment" ? ". Consignment: " + esc(item.supplier || "no supplier") : "") + '</div>' +
       (dups[item.id] ? '<div class="meta" style="color:var(--over)">' + DUP_TEXT + '</div>' : '') +
+      '<button class="linkbtn" data-scanbc="' + item.id + '"' + (isLocked() ? " disabled" : "") + '>' + (item.barcode ? "Rescan barcode" : "Scan barcode") + '</button> ' +
       '<select class="zonesel" data-zone="' + item.id + '"' + (isLocked() ? " disabled" : "") + '>' + zoneOptions(item.zone) + '</select></div>' +
       (isLocked() ? "" : '<button class="delete" data-del="' + item.id + '" aria-label="Delete item">×</button>') + '</div>';
   });
@@ -1361,6 +1430,14 @@ $("manageList").addEventListener("change", function (e) {
   save(); drawAll();
 });
 $("manageList").addEventListener("click", function (e) {
+  var sb = e.target.closest("[data-scanbc]");
+  if (sb) {
+    var target = findItem(sb.getAttribute("data-scanbc"));
+    scanForCode("Scan the barcode for " + target.name, function (code) {
+      if (attachCode(target, "barcode", code)) toast("Barcode saved for " + target.name);
+    });
+    return;
+  }
   var btn = e.target.closest("[data-del]");
   if (!btn) return;
   var gone = findItem(btn.getAttribute("data-del"));
