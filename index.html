@@ -198,6 +198,14 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
       <textarea id="cutoffNote" rows="3" placeholder="e.g. Deliveries received after 14:00 are not booked yet" style="margin-top:8px"></textarea>
     </div>
     <div class="box">
+      <h2>Enter system quantities</h2>
+      <p class="meta">For counting without a stock file. After counting, type or scan each code from the store’s printed sheet, then its system quantity (Comp qty).</p>
+      <input id="sysCode" placeholder="Code or barcode" autocomplete="off">
+      <input id="sysQty" type="text" inputmode="decimal" placeholder="System quantity (a minus after the number is fine)" style="margin-top:8px" autocomplete="off">
+      <button class="button" id="sysSet">Save quantity</button>
+      <p class="meta" id="sysMsg"></p>
+    </div>
+    <div class="box">
       <h2>Import the store’s stock file</h2>
       <p class="muted">A CSV with columns: Name, Barcode, Product code, Expected, Type, Supplier, Zone. Zone is Paint, Hardware, Bulk, Yard, Plumbing or Electrical. Codes can keep their leading zeros, and a minus after a number (1.00-) is read as negative. Type is "Consignment" or left empty for store stock. A header row is skipped.</p>
       <button class="button" id="importFileBtn">Choose CSV or Excel file</button>
@@ -279,6 +287,21 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
 </div>
 <input type="file" id="scanPhoto" accept="image/*" capture="environment" class="hidden">
 
+<div class="modal hidden" id="newItemBox">
+  <div class="modal-box">
+    <p id="niText"></p>
+    <input id="niName" placeholder="Item name" autocomplete="off">
+    <select id="niCodeType" style="margin-top:8px">
+      <option value="barcode">This code is a barcode</option>
+      <option value="code">This code is a product code</option>
+    </select>
+    <input id="niCode" placeholder="Code" style="margin-top:8px" autocomplete="off">
+    <select id="niZone" style="margin-top:8px"></select>
+    <button class="button" id="niSave">Add item</button>
+    <button class="button plain" id="niCancel">Cancel</button>
+  </div>
+</div>
+
 <div class="modal hidden" id="sigBox">
   <div class="modal-box">
     <p id="sigTitle"></p>
@@ -338,7 +361,7 @@ input, textarea, select { text-align: center; width: 100%; font: inherit; color:
 // ================= DATA =================
 // audits = a list of audits. Each audit has its own list of items.
 // item = { id, name, barcode, code, expected, type, supplier, counted, log: [ {at, from, to} ] }
-var VERSION = "1.7 (21 Dec 2026)";
+var VERSION = "1.8 (22 Dec 2026)";
 var KEY = "store-audit-data";
 var SKEY = "store-audit-settings";
 var ZONES = ["Paint", "Hardware", "Bulk", "Yard", "Plumbing", "Electrical"];
@@ -914,7 +937,7 @@ $("search").addEventListener("keydown", function (e) {
   var code = this.value.trim().toLowerCase();
   var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
   if (item) { setCount(item, Math.round(((item.counted || 0) + 1) * 100) / 100); toast(item.name + ": " + item.counted); }
-  else if (code) toast("No item with barcode or code " + code);
+  else if (code) openNewItem(this.value.trim(), { after: openAmount });
   this.value = "";
   drawCount();
 });
@@ -926,6 +949,70 @@ document.querySelector(".filters").addEventListener("click", function (e) {
   document.querySelectorAll(".filter").forEach(function (b) { b.classList.toggle("active", b === btn); });
   drawCount();
 });
+
+// ---------- Counting without a stock file ----------
+// A code that isn't in the audit yet can be added on the spot, then counted.
+var niOpts = {};
+function openNewItem(code, opts) {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  niOpts = opts || {};
+  $("niText").textContent = niOpts.text || "This code isn’t in the audit yet. Add it as a new item.";
+  $("niName").value = "";
+  $("niCode").value = code;
+  $("niCodeType").value = /^\d{8,}$/.test(String(code).trim()) ? "barcode" : "code";
+  $("niZone").innerHTML = zoneOptions(zoneFilter && zoneFilter !== "__none" ? zoneFilter : "");
+  $("niSave").textContent = niOpts.saveLabel || "Add item and count it";
+  $("newItemBox").classList.remove("hidden");
+  setTimeout(function () { $("niName").focus(); }, 50);
+}
+$("niSave").addEventListener("click", function () {
+  var name = $("niName").value.trim(), code = $("niCode").value.trim();
+  if (!name || !code) { toast("Enter the item name and the code"); return; }
+  var byBarcode = $("niCodeType").value === "barcode";
+  var item = { id: newId(), name: name, barcode: byBarcode ? code : "", code: byBarcode ? "" : code,
+               expected: niOpts.expected == null ? null : niOpts.expected, type: "owned", supplier: "",
+               zone: $("niZone").value, counted: null, log: [] };
+  audit.items.push(item);
+  logEvent("Item added during the count: " + name + " (" + code + ")");
+  if (niOpts.zeroCount) {
+    item.counted = 0;
+    item.log.push({ at: nowIso(), from: null, to: 0, note: "Not found during the count" });
+  }
+  save();
+  $("newItemBox").classList.add("hidden");
+  drawAll();
+  var after = niOpts.after;
+  niOpts = {};
+  if (after) after(item);
+});
+$("niCancel").addEventListener("click", function () { $("newItemBox").classList.add("hidden"); niOpts = {}; });
+
+// Type the system quantity from the printed sheet against each code
+function saveSystemQty() {
+  if (isLocked()) { toast("This audit is signed off"); return; }
+  var code = $("sysCode").value.trim(), qty = parseNumber($("sysQty").value);
+  if (!code) { toast("Enter a code"); return; }
+  if (qty == null) { toast("Enter the system quantity"); return; }
+  var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
+  if (!item) {
+    openNewItem(code, {
+      text: "That code wasn’t counted. If the stock isn’t on the shelves, add it here and it will be recorded as counted 0 against a system quantity of " + fmt(qty) + ".",
+      expected: qty, zeroCount: true, saveLabel: "Add with count 0"
+    });
+    return;
+  }
+  logEvent("System quantity for " + item.name + " set to " + fmt(qty) + (item.expected != null && item.expected !== qty ? " (was " + fmt(item.expected) + ")" : ""));
+  item.expected = qty;
+  save();
+  var d = diffOf(item);
+  $("sysMsg").textContent = item.name + ": system " + fmt(qty) + (item.counted != null ? ", counted " + fmt(haveOf(item)) + ", difference " + (d > 0 ? "+" : "") + fmt(d) : ", not counted yet");
+  $("sysCode").value = ""; $("sysQty").value = "";
+  $("sysCode").focus();
+  drawAll();
+}
+$("sysSet").addEventListener("click", saveSystemQty);
+$("sysCode").addEventListener("keydown", function (e) { if (e.key === "Enter") $("sysQty").focus(); });
+$("sysQty").addEventListener("keydown", function (e) { if (e.key === "Enter") saveSystemQty(); });
 
 // ---------- Camera scanning ----------
 // Uses the barcode reader built into Chrome on Android (BarcodeDetector).
@@ -947,7 +1034,13 @@ function say(text) { $("scanMsg").textContent = text; toast(text); }
 
 function handleScan(code) {
   var item = audit.items.filter(function (i) { return matchesCode(i, code); })[0];
-  if (!item) { say("No item with code " + code); beep(false); return; }
+  if (!item) {
+    beep(false);
+    if (isLocked()) { say("This audit is signed off"); return; }
+    stopScanner();
+    openNewItem(code, { after: openAmount });
+    return;
+  }
   if (isLocked()) { say("This audit is signed off"); beep(false); return; }
   if (scanMode === "pick") {
     stopScanner();
@@ -1720,6 +1813,7 @@ function buildReportHtml(full) {
   html += "<h2>Summary</h2>" + kvTable([
     ["Items in audit", items.length], ["Items counted", counted.length], ["Items not counted", items.length - counted.length],
     ["Items with a variance", variances.length],
+    ["Items without a system quantity", items.filter(function (i) { return i.expected == null; }).length],
     ["Outside tolerance, not recounted", items.filter(needsRecount).length],
     ["Variances without a reason", variances.filter(function (i) { return !i.reason; }).length],
     ["Good units counted", pn(good)], ["Damaged units", pn(bad)], ["Total units", pn(good + bad)]
